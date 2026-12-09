@@ -16,7 +16,12 @@ import {
   Volume2,
   XCircle,
 } from 'lucide-react';
-import type { QuizMode, QuizOption, WordCard } from '../types';
+import type {
+  QuizMode,
+  QuizModePreference,
+  QuizOption,
+  WordCard,
+} from '../types';
 import {
   SRS_STAGES,
   clampStage,
@@ -65,6 +70,7 @@ export function StudyView({
   onLoadSample,
 }: StudyViewProps) {
   const [selectedLevel, setSelectedLevel] = useState<number | 'all'>('all');
+  const [modePref, setModePref] = useState<QuizModePreference>('uz-to-en');
   const [expandedUnit, setExpandedUnit] = useState<string | null>(null);
   const [roadReaderOpen, setRoadReaderOpen] = useState<boolean>(false);
   const [gameUnit, setGameUnit] = useState<UnitCardGroup | null>(null);
@@ -258,7 +264,7 @@ export function StudyView({
     chosenDistractors: string[];
   } | null>(() => {
     if (!currentCard) return null;
-    const mode = pickQuizMode(currentCard, 'auto');
+    const mode = pickQuizMode(currentCard, modePref);
     const { options, chosenDistractors } = generateSmartChoices(
       currentCard,
       cards,
@@ -271,7 +277,7 @@ export function StudyView({
       chosenDistractors,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentCard?.id, questionNonce]);
+  }, [currentCard?.id, modePref, questionNonce]);
 
   useEffect(() => {
     if (
@@ -615,18 +621,39 @@ export function StudyView({
           ))}
         </div>
 
-        <button
-          type="button"
-          className={`btn-ghost ${roadReaderOpen ? 'is-active-mode' : ''}`}
-          style={{ minHeight: 38, whiteSpace: 'nowrap', flexShrink: 0 }}
-          onClick={() => {
-            stopAutoPlay();
-            setRoadReaderOpen((v) => !v);
-          }}
-        >
-          <BookOpen size={15} aria-hidden="true" />
-          <span>{roadReaderOpen ? 'Time frame' : 'Yo‘lda o‘qish'}</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <div className="pill-switch" role="group" aria-label="Savol yo‘nalishi">
+            {(
+              [
+                ['uz-to-en', 'UZ → EN'],
+                ['en-to-uz', 'EN → UZ'],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                className={`pill-switch-btn ${modePref === val ? 'is-active' : ''}`}
+                style={{ minHeight: 30, padding: '4px 10px', fontSize: 12 }}
+                onClick={() => setModePref(val)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className={`btn-ghost ${roadReaderOpen ? 'is-active-mode' : ''}`}
+            style={{ minHeight: 38, whiteSpace: 'nowrap', flexShrink: 0 }}
+            onClick={() => {
+              stopAutoPlay();
+              setRoadReaderOpen((v) => !v);
+            }}
+          >
+            <BookOpen size={15} aria-hidden="true" />
+            <span>{roadReaderOpen ? 'Time frame' : 'Yo‘lda o‘qish'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Discipline Lock Alert Banner if a Time Frame has been neglected past its deadline! */}
