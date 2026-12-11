@@ -13,9 +13,10 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { DailyStats, WordCard } from './types';
-import { ESSENTIAL_3_UNIT_1_SAMPLE } from './data/distractorPool';
+import type { DailyStats, UiLang, WordCard } from './types';
+import { buildUnits15To17Cards } from './data/units15to17';
 import { getDueCards } from './lib/srs';
+import { loadUiLang, saveUiLang, UI_TEXT } from './lib/i18n';
 import {
   getEnglishVoices,
   getSelectedVoiceUri,
@@ -26,8 +27,10 @@ import {
 import {
   loadCards,
   loadStats,
+  loadUnitRounds,
   recordReviewStat,
   saveCards,
+  saveUnitRound,
 } from './lib/storage';
 import {
   getActiveFirebaseConfig,
@@ -64,8 +67,23 @@ export function App() {
   const [cards, setCards] = useState<WordCard[]>(() => loadCards());
   const [deletedIds, setDeletedIds] = useState<string[]>(() => loadDeletedIds());
   const [stats, setStats] = useState<DailyStats>(() => loadStats());
+  const [uiLang, setUiLang] = useState<UiLang>(() => loadUiLang());
+  const [unitRounds, setUnitRounds] = useState<Record<string, number>>(() =>
+    loadUnitRounds()
+  );
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [studyDeckOverride, setStudyDeckOverride] = useState<string>('all');
+  const t = UI_TEXT[uiLang];
+
+  const handleToggleLang = (nextLang: UiLang) => {
+    setUiLang(nextLang);
+    saveUiLang(nextLang);
+  };
+
+  const handleCompleteUnitRound = (unitName: string) => {
+    const nextCount = (unitRounds[unitName] ?? 0) + 1;
+    setUnitRounds(saveUnitRound(unitName, nextCount));
+  };
 
   // Voice settings
   const [voices, setVoices] = useState<VoiceOption[]>(() => getEnglishVoices());
@@ -235,9 +253,10 @@ export function App() {
   const handleAnswer = (
     cardId: string,
     isCorrect: boolean,
-    chosenDistractors: string[]
+    chosenDistractors: string[],
+    responseMs: number = 3000
   ) => {
-    // Record distractors & stats during the quiz; the whole Unit levels up together when the Unit quiz finishes!
+    // Record distractors, response time & adaptive difficulty score
     setCards((prev) =>
       prev.map((c) => {
         if (c.id !== cardId) return c;
@@ -245,9 +264,21 @@ export function App() {
           ...chosenDistractors,
           ...(c.recentDistractors || []),
         ].slice(0, 6);
+        const prevAvg = c.avgResponseMs ?? responseMs;
+        const nextAvg = Math.round(prevAvg * 0.6 + responseMs * 0.4);
+        const prevDiff = c.difficultyScore ?? 0;
+        let delta = 0;
+        if (!isCorrect) delta = 25;
+        else if (responseMs >= 9000) delta = 18;
+        else if (responseMs >= 5500) delta = 10;
+        else if (responseMs < 4000) delta = -12;
+        const nextDiff = Math.max(0, Math.min(100, prevDiff + delta));
         return {
           ...c,
           lastReviewedAt: Date.now(),
+          lastResponseMs: responseMs,
+          avgResponseMs: nextAvg,
+          difficultyScore: nextDiff,
           correctCount: isCorrect ? c.correctCount + 1 : c.correctCount,
           wrongCount: isCorrect ? c.wrongCount : c.wrongCount + 1,
           recentDistractors: mergedRecent,
@@ -361,24 +392,7 @@ export function App() {
   };
 
   const handleLoadSample = () => {
-    const now = Date.now();
-    const sampleCards: WordCard[] = ESSENTIAL_3_UNIT_1_SAMPLE.map(
-      (item, idx) => ({
-        id: `sample-${now}-${idx}`,
-        en: item.en,
-        uz: item.uz,
-        pos: item.pos,
-        deck: 'Essential 3 — Unit 1',
-        phonetic: item.phonetic,
-        example: item.example,
-        stage: 0,
-        nextReviewAt: now + idx,
-        createdAt: now,
-        correctCount: 0,
-        wrongCount: 0,
-        recentDistractors: [],
-      })
-    );
+    const sampleCards = buildUnits15To17Cards();
     setCards((prev) => [...sampleCards, ...prev]);
   };
 
@@ -506,6 +520,20 @@ export function App() {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div className="pill-switch" role="group" aria-label="Interface language">
+                {(['uz', 'ru'] as const).map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    className={`pill-switch-btn ${uiLang === lang ? 'is-active' : ''}`}
+                    style={{ minHeight: 28, padding: '3px 9px', fontSize: 11, fontWeight: 700 }}
+                    onClick={() => handleToggleLang(lang)}
+                  >
+                    {lang.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+
               <button
                 type="button"
                 className={`cloud-pill ${
@@ -536,11 +564,11 @@ export function App() {
                 aria-expanded={voiceOpen}
               >
                 <Volume2 size={15} aria-hidden="true" />
-                <span>Ovoz</span>
+                <span>{t.voice}</span>
               </button>
 
               <span className="wc-streak-pill mono desktop-only">
-                Bugun: {stats.reviewedToday}
+                {t.todayRepeated(stats.reviewedToday)}
               </span>
             </div>
           </div>
@@ -603,7 +631,7 @@ export function App() {
               onClick={() => navigateTo('study')}
             >
               <GraduationCap size={16} aria-hidden="true" />
-              <span>Mashq</span>
+              <span>{t.study}</span>
               {dueCount > 0 && <span className="wc-nav-badge">{dueCount}</span>}
             </button>
 
@@ -613,7 +641,7 @@ export function App() {
               onClick={() => navigateTo('add')}
             >
               <PlusCircle size={16} aria-hidden="true" />
-              <span>Qo‘shish</span>
+              <span>{t.add}</span>
             </button>
 
             <button
@@ -622,7 +650,7 @@ export function App() {
               onClick={() => navigateTo('library')}
             >
               <FolderOpen size={16} aria-hidden="true" />
-              <span>So‘zlar</span>
+              <span>{t.library}</span>
               {cards.length > 0 && (
                 <span className="wc-nav-badge">{cards.length}</span>
               )}
@@ -634,7 +662,7 @@ export function App() {
               onClick={() => navigateTo('ai')}
             >
               <Sparkles size={16} aria-hidden="true" />
-              <span>AI Ustoz</span>
+              <span>{t.ai}</span>
             </button>
           </nav>
         </div>
@@ -806,6 +834,9 @@ export function App() {
               onSelectDeck={setStudyDeckOverride}
               onAnswer={handleAnswer}
               onCompleteUnitLevel={handleCompleteUnitLevel}
+              uiLang={uiLang}
+              unitRounds={unitRounds}
+              onCompleteUnitRound={handleCompleteUnitRound}
               onGoAdd={() => navigateTo('add')}
               onLoadSample={handleLoadSample}
             />

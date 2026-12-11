@@ -1,8 +1,11 @@
 import type { DailyStats, WordCard } from '../types';
+import { buildUnits15To17Cards } from '../data/units15to17';
 
 const CARDS_KEY = 'eslabqol_cards_v1';
 const SAFE_BACKUP_KEY = 'eslabqol_safe_backup_v1';
 const STATS_KEY = 'eslabqol_stats_v1';
+const UNITS_15_17_MIGRATION_KEY = 'eslabqol_units15_17_reset_v1';
+const UNIT_ROUNDS_KEY = 'eslabqol_unit_rounds_v1';
 
 export function getTodayKey(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -11,8 +14,41 @@ export function getTodayKey(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+export function loadUnitRounds(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(UNIT_ROUNDS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed as Record<string, number>;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+export function saveUnitRound(unitName: string, rounds: number): Record<string, number> {
+  const map = loadUnitRounds();
+  map[unitName] = rounds;
+  try {
+    localStorage.setItem(UNIT_ROUNDS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+  return map;
+}
+
 export function loadCards(): WordCard[] {
   try {
+    if (!localStorage.getItem(UNITS_15_17_MIGRATION_KEY)) {
+      const fresh = buildUnits15To17Cards();
+      localStorage.setItem(CARDS_KEY, JSON.stringify(fresh));
+      localStorage.setItem(SAFE_BACKUP_KEY, JSON.stringify(fresh));
+      localStorage.setItem(UNIT_ROUNDS_KEY, JSON.stringify({}));
+      localStorage.setItem(UNITS_15_17_MIGRATION_KEY, '1');
+      return fresh;
+    }
+
     const raw = localStorage.getItem(CARDS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);

@@ -16,7 +16,12 @@ export interface WordCard {
   correctCount: number;
   wrongCount: number;
   recentDistractors: string[]; // tracks last shown distractors to keep choices fresh
+  avgResponseMs?: number;
+  lastResponseMs?: number;
+  difficultyScore?: number;
 }
+
+export type UiLang = 'uz' | 'ru';
 
 export type QuizMode = 'en-to-uz' | 'uz-to-en' | 'audio-to-uz';
 export type QuizModePreference = 'auto' | QuizMode;

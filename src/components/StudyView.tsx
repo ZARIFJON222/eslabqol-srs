@@ -18,10 +18,12 @@ import type {
   QuizMode,
   QuizModePreference,
   QuizOption,
+  UiLang,
   WordCard,
 } from '../types';
 import { generateSmartChoices, pickQuizMode } from '../lib/srs';
 import { speakEnglish } from '../lib/dictionary';
+import { UI_TEXT } from '../lib/i18n';
 import { MiniGamesView } from './MiniGamesView';
 
 interface StudyViewProps {
@@ -32,9 +34,13 @@ interface StudyViewProps {
   onAnswer: (
     cardId: string,
     isCorrect: boolean,
-    chosenDistractors: string[]
+    chosenDistractors: string[],
+    responseMs?: number
   ) => void;
   onCompleteUnitLevel?: (unitName: string, currentStage: number) => void;
+  uiLang?: UiLang;
+  unitRounds?: Record<string, number>;
+  onCompleteUnitRound?: (unitName: string) => void;
   onGoAdd: () => void;
   onLoadSample: () => void;
 }
@@ -47,9 +53,13 @@ interface UnitGroup {
 export function StudyView({
   cards,
   onAnswer,
+  uiLang = 'uz',
+  unitRounds = {},
+  onCompleteUnitRound,
   onGoAdd,
   onLoadSample,
 }: StudyViewProps) {
+  const t = UI_TEXT[uiLang];
   const [modePref, setModePref] = useState<QuizModePreference>('uz-to-en');
   const [expandedUnit, setExpandedUnit] = useState<string | null>(null);
   const [roadReaderOpen, setRoadReaderOpen] = useState<boolean>(false);
@@ -62,12 +72,19 @@ export function StudyView({
 
   // Active Quiz state
   const [quizTitle, setQuizTitle] = useState<string | null>(null);
+  const [quizUnitName, setQuizUnitName] = useState<string | null>(null);
   const [quizSourceCards, setQuizSourceCards] = useState<WordCard[]>([]);
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [initialQueueSize, setInitialQueueSize] = useState<number>(0);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [questionNonce, setQuestionNonce] = useState(0);
   const [wrongInRun, setWrongInRun] = useState(0);
+  const [lastAnswerMeta, setLastAnswerMeta] = useState<{
+    ms: number;
+    requeued: boolean;
+  } | null>(null);
+  const questionShownAtRef = useRef<number>(Date.now());
+  const requeueCountRef = useRef<Record<string, number>>({});
 
   const unitGroups = useMemo<UnitGroup[]>(() => {
     const map = new Map<string, WordCard[]>();
@@ -115,24 +132,35 @@ export function StudyView({
     step();
   };
 
-  const startQuiz = (targetCards: WordCard[], title: string) => {
+  const startQuiz = (targetCards: WordCard[], title: string, unitName: string | null = null) => {
     if (targetCards.length === 0) return;
     stopAutoPlay();
-    const shuffled = [...targetCards].sort(() => Math.random() - 0.5);
-    const ids = shuffled.map((c) => c.id);
+    // Prioritize harder/slower words with light shuffle so difficult words appear early
+    const sorted = [...targetCards].sort((a, b) => {
+      const scoreA = (a.difficultyScore ?? 0) + a.wrongCount * 15 + Math.random() * 18;
+      const scoreB = (b.difficultyScore ?? 0) + b.wrongCount * 15 + Math.random() * 18;
+      return scoreB - scoreA;
+    });
+    const ids = sorted.map((c) => c.id);
+    requeueCountRef.current = {};
     setQuizSourceCards(targetCards);
     setQuizTitle(title);
+    setQuizUnitName(unitName);
     setQueueIds(ids);
     setInitialQueueSize(ids.length);
     setSelectedOptionId(null);
+    setLastAnswerMeta(null);
     setWrongInRun(0);
+    questionShownAtRef.current = Date.now();
     setQuestionNonce((n) => n + 1);
   };
 
   const exitQuiz = () => {
     setQuizTitle(null);
+    setQuizUnitName(null);
     setQueueIds([]);
     setSelectedOptionId(null);
+    setLastAnswerMeta(null);
   };
 
   const currentCard = useMemo(
@@ -163,6 +191,9 @@ export function StudyView({
   }, [currentCard?.id, modePref, questionNonce]);
 
   useEffect(() => {
+    if (currentCard && !selectedOptionId) {
+      questionShownAtRef.current = Date.now();
+    }
     if (
       currentCard &&
       activeQuestion?.mode === 'audio-to-uz' &&
@@ -170,11 +201,17 @@ export function StudyView({
     ) {
       speakEnglish(currentCard.en, currentCard.audioUrl);
     }
-  }, [currentCard, activeQuestion?.mode, selectedOptionId]);
+  }, [currentCard, activeQuestion?.mode, selectedOptionId, questionNonce]);
 
   const handleChoose = (option: QuizOption) => {
     if (!currentCard || !activeQuestion || selectedOptionId) return;
+    const elapsedMs = Math.max(200, Date.now() - questionShownAtRef.current);
+    const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
+    const shouldRequeue =
+      usedRequeues < 3 && (!option.isCorrect || elapsedMs >= 5500);
+
     setSelectedOptionId(option.id);
+    setLastAnswerMeta({ ms: elapsedMs, requeued: shouldRequeue });
     if (!option.isCorrect) {
       setWrongInRun((n) => n + 1);
     }
@@ -186,7 +223,8 @@ export function StudyView({
     onAnswer(
       currentCard.id,
       option.isCorrect,
-      activeQuestion.chosenDistractors
+      activeQuestion.chosenDistractors,
+      elapsedMs
     );
   };
 
@@ -196,15 +234,30 @@ export function StudyView({
       (o) => o.id === selectedOptionId
     );
     const wasWrong = chosenOpt ? !chosenOpt.isCorrect : false;
+    const elapsedMs = lastAnswerMeta?.ms ?? 0;
+    const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
 
     const rest = queueIds.slice(1);
-    if (wasWrong) {
-      const insertIdx = Math.min(2, rest.length);
-      rest.splice(insertIdx, 0, currentCard.id);
+    if (usedRequeues < 3) {
+      if (wasWrong) {
+        requeueCountRef.current[currentCard.id] = usedRequeues + 1;
+        rest.splice(Math.min(2, rest.length), 0, currentCard.id);
+      } else if (elapsedMs >= 9000) {
+        requeueCountRef.current[currentCard.id] = usedRequeues + 1;
+        rest.splice(Math.min(3, rest.length), 0, currentCard.id);
+      } else if (elapsedMs >= 5500) {
+        requeueCountRef.current[currentCard.id] = usedRequeues + 1;
+        rest.splice(Math.min(5, rest.length), 0, currentCard.id);
+      }
+    }
+
+    if (rest.length === 0 && quizUnitName) {
+      onCompleteUnitRound?.(quizUnitName);
     }
 
     setQueueIds(rest);
     setSelectedOptionId(null);
+    setLastAnswerMeta(null);
     setQuestionNonce((n) => n + 1);
   };
 
@@ -272,7 +325,7 @@ export function StudyView({
   if (quizTitle) {
     if (!currentCard || !activeQuestion) {
       return (
-        <section className="empty-card" aria-label="Yakunlandi">
+        <section className="empty-card" aria-label={t.finish}>
           <div
             className="empty-icon-box"
             style={{
@@ -283,23 +336,22 @@ export function StudyView({
           >
             <CheckCircle2 size={28} />
           </div>
-          <h1 className="empty-title">{quizTitle} tugadi!</h1>
+          <h1 className="empty-title">{t.finishedTitle(quizTitle)}</h1>
           <p className="empty-desc">
-            Xatolar soni: <strong>{wrongInRun} ta</strong>. Mustahkamlash uchun
-            yana bir marta aylanib chiqishingiz mumkin.
+            {t.mistakesCount(wrongInRun)}
           </p>
           <div className="empty-actions">
             <button
               type="button"
               className="btn-green"
-              onClick={() => startQuiz(quizSourceCards, quizTitle)}
+              onClick={() => startQuiz(quizSourceCards, quizTitle, quizUnitName)}
             >
               <RotateCcw size={16} aria-hidden="true" />
-              Yana qayta boshlash
+              {t.restart}
             </button>
             <button type="button" className="btn-ghost" onClick={exitQuiz}>
               <ArrowLeft size={16} aria-hidden="true" />
-              Orqaga
+              {t.back}
             </button>
           </div>
         </section>
@@ -317,25 +369,66 @@ export function StudyView({
           )
         : 0;
 
+    const completedRounds = quizUnitName ? (unitRounds[quizUnitName] ?? 0) : 0;
+    const isReinforce = completedRounds >= 2;
+    const stagePct = isReinforce
+      ? Math.round(progressRatio * 100)
+      : Math.round(((completedRounds + progressRatio) / 2) * 100);
+    const stageLabel = isReinforce
+      ? t.stageReinforce
+      : t.stageYodlash(Math.min(2, completedRounds + 1));
+
     return (
-      <section aria-label="Tezkor test">
+      <section aria-label={t.study}>
         <div className="toolbar-row" style={{ marginBottom: 10 }}>
           <button type="button" className="btn-ghost" onClick={exitQuiz}>
             <ArrowLeft size={15} aria-hidden="true" />
-            Orqaga
+            {t.back}
           </button>
 
           <span className="chip is-accent mono">
-            {quizTitle} · Qoldi: {queueIds.length}
+            {quizTitle} · {t.left}: {queueIds.length}
           </span>
         </div>
 
         <div className="wc-card mobile-quiz-card">
-          <div className="quiz-progress-bar" aria-hidden="true">
+          {/* Top Stage Progression Bar (2x Yodlash -> Mustahkamlash) */}
+          <div style={{ marginBottom: 12 }}>
             <div
-              className="quiz-progress-fill"
-              style={{ transform: `scaleX(${progressRatio})` }}
-            />
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: 11,
+                fontWeight: 600,
+                color: isReinforce ? 'var(--accent-green)' : 'var(--accent-brand)',
+                marginBottom: 5,
+              }}
+            >
+              <span>{stageLabel}</span>
+              <span className="mono">{stagePct}%</span>
+            </div>
+            <div
+              style={{
+                height: 6,
+                width: '100%',
+                borderRadius: 999,
+                background: 'rgba(148, 163, 255, 0.14)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  height: '100%',
+                  width: `${Math.max(4, stagePct)}%`,
+                  borderRadius: 999,
+                  background: isReinforce
+                    ? 'linear-gradient(90deg, #22c55e, #4ade80)'
+                    : 'linear-gradient(90deg, #6366f1, #a78bfa)',
+                  transition: 'width 550ms cubic-bezier(0.16, 1, 0.3, 1)',
+                }}
+              />
+            </div>
           </div>
 
           <div className="quiz-hero-word">
@@ -417,22 +510,39 @@ export function StudyView({
                   role="status"
                   aria-live="polite"
                 >
-                  <div className="feedback-top">
+                  <div className="feedback-top" style={{ flexWrap: 'wrap', gap: 6 }}>
                     <span
                       className={`feedback-status ${isOk ? 'is-ok' : 'is-err'}`}
                     >
                       {isOk ? (
                         <>
                           <CheckCircle2 size={18} aria-hidden="true" />
-                          To‘g‘ri! ({currentCard.en} — {currentCard.uz})
+                          {t.correctLabel} ({currentCard.en} — {currentCard.uz})
                         </>
                       ) : (
                         <>
                           <XCircle size={18} aria-hidden="true" />
-                          Xato! To‘g‘risi: {currentCard.en}
+                          {t.wrongLabel} {currentCard.en}
                         </>
                       )}
                     </span>
+                    {lastAnswerMeta && (
+                      <span
+                        className="mono"
+                        style={{
+                          fontSize: 11,
+                          color: lastAnswerMeta.requeued
+                            ? 'var(--accent-amber)'
+                            : 'var(--text-muted)',
+                        }}
+                      >
+                        {!isOk
+                          ? t.wrongRequeue
+                          : lastAnswerMeta.requeued
+                          ? t.slowAnswer((lastAnswerMeta.ms / 1000).toFixed(1))
+                          : t.fastAnswer((lastAnswerMeta.ms / 1000).toFixed(1))}
+                      </span>
+                    )}
                   </div>
 
                   <button
@@ -441,7 +551,7 @@ export function StudyView({
                     style={{ width: '100%', minHeight: 50, fontSize: 16 }}
                     onClick={handleNext}
                   >
-                    Keyingisi
+                    {t.next}
                     <ArrowRight size={18} aria-hidden="true" />
                   </button>
                 </div>
@@ -568,24 +678,23 @@ export function StudyView({
         </div>
       ) : (
         <div className="center-tasks-feed">
-          {/* Big One-Tap All 40 Words Button */}
+          {/* Big One-Tap All Words Button */}
           <div className="popup-task-card is-ready">
             <div className="popup-task-top">
               <span className="popup-ready-pill">
                 <span className="pulse-dot" aria-hidden="true" />
-                Tezkor rejim · Taymersiz
+                {t.quickMode}
               </span>
               <span className="leitner-count-pill mono">
-                {cards.length} ta so‘z
+                {t.wordsCount(cards.length)}
               </span>
             </div>
 
             <h2 className="popup-unit-title">
-              Barcha {cards.length} ta so‘zni yodlash
+              {t.studyAllTitle(cards.length)}
             </h2>
             <p className="popup-unit-sub">
-              O‘zbekchasi beriladi, inglizchasini topasiz. Xato qilganingiz
-              yana qaytib chiqadi.
+              {t.studyAllSub}
             </p>
 
             <div className="popup-task-actions">
@@ -594,27 +703,63 @@ export function StudyView({
                 className="btn-green"
                 style={{ flex: 1, minHeight: 50, fontSize: 15 }}
                 onClick={() =>
-                  startQuiz(cards, `Barcha ${cards.length} ta so‘z`)
+                  startQuiz(cards, t.studyAllTitle(cards.length), null)
                 }
               >
                 <Play size={17} aria-hidden="true" />
-                Hammasini boshlash ({cards.length})
+                {t.startAll(cards.length)}
               </button>
             </div>
           </div>
 
-          {/* Per-Unit Cards (20 + 20) */}
+          {/* Per-Unit Cards */}
           {unitGroups.map((unit) => {
             const isExpanded = expandedUnit === unit.unitName;
+            const rounds = unitRounds[unit.unitName] ?? 0;
+            const unitReinforce = rounds >= 2;
+            const unitPct = unitReinforce ? 100 : Math.round((rounds / 2) * 100);
             return (
               <div key={unit.unitName} className="popup-task-card">
                 <div className="popup-task-top">
                   <span className="popup-wait-pill">
                     <span>{unit.unitName}</span>
                   </span>
-                  <span className="leitner-count-pill mono">
-                    {unit.cards.length} ta so‘z
+                  <span
+                    className="leitner-count-pill mono"
+                    style={{
+                      color: unitReinforce ? 'var(--accent-green)' : 'var(--accent-brand)',
+                    }}
+                  >
+                    {unitReinforce
+                      ? t.stageReinforce
+                      : t.stageYodlash(Math.min(2, rounds + 1))}{' '}
+                    · {t.wordsCount(unit.cards.length)}
                   </span>
+                </div>
+
+                {/* Mini animated stage bar on unit card */}
+                <div
+                  style={{
+                    height: 4,
+                    width: '100%',
+                    borderRadius: 999,
+                    background: 'rgba(148, 163, 255, 0.12)',
+                    overflow: 'hidden',
+                    marginTop: 8,
+                    marginBottom: 4,
+                  }}
+                >
+                  <div
+                    style={{
+                      height: '100%',
+                      width: `${Math.max(8, unitPct)}%`,
+                      borderRadius: 999,
+                      background: unitReinforce
+                        ? 'linear-gradient(90deg, #22c55e, #4ade80)'
+                        : 'linear-gradient(90deg, #6366f1, #a78bfa)',
+                      transition: 'width 500ms cubic-bezier(0.16, 1, 0.3, 1)',
+                    }}
+                  />
                 </div>
 
                 <div className="popup-task-actions" style={{ marginTop: 4 }}>
@@ -622,10 +767,10 @@ export function StudyView({
                     type="button"
                     className="btn-indigo"
                     style={{ flex: 1, minHeight: 46, fontSize: 14 }}
-                    onClick={() => startQuiz(unit.cards, unit.unitName)}
+                    onClick={() => startQuiz(unit.cards, unit.unitName, unit.unitName)}
                   >
                     <Play size={16} aria-hidden="true" />
-                    Test ({unit.cards.length})
+                    {t.testBtn(unit.cards.length)}
                   </button>
 
                   <button
@@ -635,7 +780,7 @@ export function StudyView({
                     onClick={() => setGameUnit(unit)}
                   >
                     <Gamepad2 size={16} aria-hidden="true" />
-                    O‘yin
+                    {t.gameBtn}
                   </button>
 
                   <button
@@ -647,7 +792,7 @@ export function StudyView({
                     }
                   >
                     <BookOpen size={16} aria-hidden="true" />
-                    {isExpanded ? 'Yopish' : 'Ko‘rish'}
+                    {isExpanded ? t.closeBtn : t.viewBtn}
                   </button>
                 </div>
 
