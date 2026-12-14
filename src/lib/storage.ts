@@ -1,10 +1,11 @@
 import type { DailyStats, WordCard } from '../types';
-import { buildUnits15To17Cards, UNITS_15_TO_17_WORDS } from '../data/units15to17';
+import { buildUnits17To18Cards, UNITS_17_TO_18_WORDS } from '../data/units17to18';
 
 const CARDS_KEY = 'eslabqol_cards_v1';
 const SAFE_BACKUP_KEY = 'eslabqol_safe_backup_v1';
 const STATS_KEY = 'eslabqol_stats_v1';
-const UNITS_15_17_MIGRATION_KEY = 'eslabqol_units15_17_reset_v1';
+const UNITS_17_18_MIGRATION_KEY = 'eslabqol_units17_18_reset_v1';
+const CLOUD_WIPE_PENDING_KEY = 'eslabqol_pending_cloud_wipe_v1718';
 const UNIT_ROUNDS_KEY = 'eslabqol_unit_rounds_v1';
 
 export function getTodayKey(date: Date = new Date()): string {
@@ -12,6 +13,22 @@ export function getTodayKey(date: Date = new Date()): string {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function isCloudWipePending(): boolean {
+  try {
+    return localStorage.getItem(CLOUD_WIPE_PENDING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function clearCloudWipePending(): void {
+  try {
+    localStorage.removeItem(CLOUD_WIPE_PENDING_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 export function loadUnitRounds(): Record<string, number> {
@@ -40,12 +57,13 @@ export function saveUnitRound(unitName: string, rounds: number): Record<string, 
 
 export function loadCards(): WordCard[] {
   try {
-    if (!localStorage.getItem(UNITS_15_17_MIGRATION_KEY)) {
-      const fresh = buildUnits15To17Cards();
+    if (!localStorage.getItem(UNITS_17_18_MIGRATION_KEY)) {
+      const fresh = buildUnits17To18Cards();
       localStorage.setItem(CARDS_KEY, JSON.stringify(fresh));
       localStorage.setItem(SAFE_BACKUP_KEY, JSON.stringify(fresh));
       localStorage.setItem(UNIT_ROUNDS_KEY, JSON.stringify({}));
-      localStorage.setItem(UNITS_15_17_MIGRATION_KEY, '1');
+      localStorage.setItem(CLOUD_WIPE_PENDING_KEY, '1');
+      localStorage.setItem(UNITS_17_18_MIGRATION_KEY, '1');
       return fresh;
     }
 
@@ -53,7 +71,7 @@ export function loadCards(): WordCard[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        const exMap = new Map(UNITS_15_TO_17_WORDS.map((w) => [w.en, w.example]));
+        const exMap = new Map(UNITS_17_TO_18_WORDS.map((w) => [w.en, w.example]));
         return (parsed as WordCard[]).map((c) =>
           !c.example && exMap.has(c.en) ? { ...c, example: exMap.get(c.en) } : c
         );

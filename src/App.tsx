@@ -14,7 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { DailyStats, UiLang, WordCard } from './types';
-import { buildUnits15To17Cards } from './data/units15to17';
+import { buildUnits17To18Cards } from './data/units17to18';
 import { getDueCards } from './lib/srs';
 import { loadUiLang, saveUiLang, UI_TEXT } from './lib/i18n';
 import {
@@ -25,6 +25,8 @@ import {
   type VoiceOption,
 } from './lib/dictionary';
 import {
+  clearCloudWipePending,
+  isCloudWipePending,
   loadCards,
   loadStats,
   loadUnitRounds,
@@ -158,6 +160,24 @@ export function App() {
           return;
         }
 
+        if (isCloudWipePending()) {
+          const oldRemoteIds = remoteCards
+            .filter((c) => !c.id.startsWith('u1718-'))
+            .map((c) => c.id);
+          const wipeDeleted = Array.from(
+            new Set([...combinedDeleted, ...oldRemoteIds])
+          );
+          clearCloudWipePending();
+          isApplyingRemoteRef.current = true;
+          setDeletedIds(wipeDeleted);
+          const cleanLocal = cardsRef.current.length > 0
+            ? cardsRef.current
+            : buildUnits17To18Cards();
+          setCards(cleanLocal);
+          void pushToCloud(syncId, cleanLocal, statsRef.current, wipeDeleted);
+          return;
+        }
+
         const merged = mergeCardLists(
           cardsRef.current,
           remoteCards,
@@ -266,12 +286,13 @@ export function App() {
         ].slice(0, 6);
         const prevAvg = c.avgResponseMs ?? responseMs;
         const nextAvg = Math.round(prevAvg * 0.6 + responseMs * 0.4);
-        const prevDiff = c.difficultyScore ?? 0;
+        const prevDiff = c.difficultyScore ?? 20;
         let delta = 0;
-        if (!isCorrect) delta = 25;
-        else if (responseMs >= 9000) delta = 18;
-        else if (responseMs >= 5500) delta = 10;
-        else if (responseMs < 4000) delta = -12;
+        if (!isCorrect) delta = 32;
+        else if (responseMs >= 8000) delta = 22;
+        else if (responseMs >= 5000) delta = 12;
+        else if (responseMs < 3800) delta = -18;
+        else delta = -6;
         const nextDiff = Math.max(0, Math.min(100, prevDiff + delta));
         return {
           ...c,
@@ -392,7 +413,7 @@ export function App() {
   };
 
   const handleLoadSample = () => {
-    const sampleCards = buildUnits15To17Cards();
+    const sampleCards = buildUnits17To18Cards();
     setCards((prev) => [...sampleCards, ...prev]);
   };
 

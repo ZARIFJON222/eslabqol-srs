@@ -85,6 +85,7 @@ export function StudyView({
   const [manualResult, setManualResult] = useState<'correct' | 'wrong' | null>(null);
   const [questionNonce, setQuestionNonce] = useState(0);
   const [wrongInRun, setWrongInRun] = useState(0);
+  const [answeredInRun, setAnsweredInRun] = useState(0);
   const [lastAnswerMeta, setLastAnswerMeta] = useState<{
     ms: number;
     requeued: boolean;
@@ -141,13 +142,64 @@ export function StudyView({
   const startQuiz = (targetCards: WordCard[], title: string, unitName: string | null = null) => {
     if (targetCards.length === 0) return;
     stopAutoPlay();
-    // Prioritize harder/slower words with light shuffle so difficult words appear early
-    const sorted = [...targetCards].sort((a, b) => {
-      const scoreA = (a.difficultyScore ?? 0) + a.wrongCount * 15 + Math.random() * 18;
-      const scoreB = (b.difficultyScore ?? 0) + b.wrongCount * 15 + Math.random() * 18;
-      return scoreB - scoreA;
-    });
-    const ids = sorted.map((c) => c.id);
+
+    const hardPool: WordCard[] = [];
+    const midPool: WordCard[] = [];
+    const easyPool: WordCard[] = [];
+
+    for (const c of targetCards) {
+      const diff = c.difficultyScore ?? 20;
+      const isHard = diff >= 35 || c.wrongCount > c.correctCount;
+      const isVeryEasy =
+        diff === 0 && c.correctCount >= 4 && (c.avgResponseMs ?? 0) < 3800;
+      const isEasy =
+        diff <= 10 && c.correctCount >= 2 && (c.avgResponseMs ?? 0) < 4200;
+
+      if (isHard) hardPool.push(c);
+      else if (isVeryEasy || isEasy) easyPool.push(c);
+      else midPool.push(c);
+    }
+
+    const shuffle = <T,>(arr: T[]) =>
+      [...arr].sort(() => Math.random() - 0.5);
+
+    const orderedHard = [...hardPool].sort(
+      (a, b) =>
+        (b.difficultyScore ?? 20) +
+        b.wrongCount * 20 -
+        ((a.difficultyScore ?? 20) + a.wrongCount * 20)
+    );
+    const orderedMid = shuffle(midPool);
+
+    // Easy words gradually fade out: 30% chance if mastered (4+), 55% chance if easy (2+)
+    const keptEasy: WordCard[] = [];
+    const skippedEasy: WordCard[] = [];
+    for (const c of shuffle(easyPool)) {
+      const diff = c.difficultyScore ?? 0;
+      const keepProb = diff === 0 && c.correctCount >= 4 ? 0.3 : 0.55;
+      if (Math.random() < keepProb) keptEasy.push(c);
+      else skippedEasy.push(c);
+    }
+
+    // Build queue: hard words first, then medium, then a 2nd spaced pass of hard words, then light easy review
+    const queueList: WordCard[] = [...orderedHard, ...orderedMid];
+    for (const h of orderedHard) {
+      const midIdx = Math.min(
+        queueList.length,
+        Math.max(2, Math.floor(queueList.length * 0.65))
+      );
+      queueList.splice(midIdx, 0, h);
+    }
+    queueList.push(...keptEasy);
+
+    // Ensure a minimum session length if everything was easy
+    const minNeeded = Math.min(6, targetCards.length);
+    for (const c of skippedEasy) {
+      if (queueList.length >= minNeeded) break;
+      queueList.push(c);
+    }
+
+    const ids = queueList.map((c) => c.id);
     requeueCountRef.current = {};
     setQuizSourceCards(targetCards);
     setQuizTitle(title);
@@ -160,6 +212,7 @@ export function StudyView({
     setManualResult(null);
     setLastAnswerMeta(null);
     setWrongInRun(0);
+    setAnsweredInRun(0);
     questionShownAtRef.current = Date.now();
     setQuestionNonce((n) => n + 1);
   };
@@ -203,7 +256,7 @@ export function StudyView({
   }, [currentCard?.id, modePref, questionNonce]);
 
   useEffect(() => {
-    if (currentCard && !selectedOptionId) {
+    if (currentCard?.id) {
       questionShownAtRef.current = Date.now();
     }
     if (
@@ -213,14 +266,15 @@ export function StudyView({
     ) {
       speakEnglish(currentCard.en, currentCard.audioUrl);
     }
-  }, [currentCard, activeQuestion?.mode, selectedOptionId, questionNonce]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentCard?.id, questionNonce, activeQuestion?.mode]);
 
   const handleChoose = (option: QuizOption) => {
     if (!currentCard || !activeQuestion || selectedOptionId) return;
     const elapsedMs = Math.max(200, Date.now() - questionShownAtRef.current);
     const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
     const shouldRequeue =
-      usedRequeues < 3 && (!option.isCorrect || elapsedMs >= 5500);
+      usedRequeues < 4 && (!option.isCorrect || elapsedMs >= 5000);
 
     setSelectedOptionId(option.id);
     setLastAnswerMeta({ ms: elapsedMs, requeued: shouldRequeue });
@@ -245,7 +299,7 @@ export function StudyView({
     const elapsedMs = Math.max(200, Date.now() - questionShownAtRef.current);
     const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
     const shouldRequeue =
-      usedRequeues < 3 && (!isCorrect || elapsedMs >= 5500);
+      usedRequeues < 4 && (!isCorrect || elapsedMs >= 5000);
 
     setManualResult(isCorrect ? 'correct' : 'wrong');
     setSelectedOptionId(isCorrect ? '__manual_ok__' : '__manual_err__');
@@ -276,14 +330,18 @@ export function StudyView({
     const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
 
     const rest = queueIds.slice(1);
-    if (usedRequeues < 3) {
+    if (usedRequeues < 4) {
       if (wasWrong) {
         requeueCountRef.current[currentCard.id] = usedRequeues + 1;
         rest.splice(Math.min(2, rest.length), 0, currentCard.id);
-      } else if (elapsedMs >= 9000) {
+        // Add a second spaced repeat further down if not already queued later
+        if (!rest.slice(4).includes(currentCard.id)) {
+          rest.splice(Math.min(7, rest.length), 0, currentCard.id);
+        }
+      } else if (elapsedMs >= 8000) {
         requeueCountRef.current[currentCard.id] = usedRequeues + 1;
         rest.splice(Math.min(3, rest.length), 0, currentCard.id);
-      } else if (elapsedMs >= 5500) {
+      } else if (elapsedMs >= 5000) {
         requeueCountRef.current[currentCard.id] = usedRequeues + 1;
         rest.splice(Math.min(5, rest.length), 0, currentCard.id);
       }
@@ -293,6 +351,7 @@ export function StudyView({
       onCompleteUnitRound?.(quizUnitName);
     }
 
+    setAnsweredInRun((n) => n + 1);
     setQueueIds(rest);
     setSelectedOptionId(null);
     setOptionsRevealed(false);
@@ -399,15 +458,12 @@ export function StudyView({
       );
     }
 
+    const totalDynamic = answeredInRun + queueIds.length;
     const progressRatio =
-      initialQueueSize > 0
-        ? Math.min(
-            1,
-            Math.max(
-              0.05,
-              (initialQueueSize - queueIds.length) / initialQueueSize
-            )
-          )
+      totalDynamic > 0
+        ? Math.min(1, Math.max(0.05, answeredInRun / totalDynamic))
+        : initialQueueSize > 0
+        ? 1
         : 0;
 
     const completedRounds = quizUnitName ? (unitRounds[quizUnitName] ?? 0) : 0;
