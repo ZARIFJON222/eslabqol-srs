@@ -11,7 +11,6 @@ import {
   Headphones,
   Play,
   RotateCcw,
-  Sparkles,
   Square,
   Volume2,
   XCircle,
@@ -44,7 +43,6 @@ interface StudyViewProps {
   unitRounds?: Record<string, number>;
   onCompleteUnitRound?: (unitName: string) => void;
   onMarkHard?: (cardId: string) => void;
-  onGoAdd: () => void;
   onLoadSample: () => void;
 }
 
@@ -60,7 +58,6 @@ export function StudyView({
   unitRounds = {},
   onCompleteUnitRound,
   onMarkHard,
-  onGoAdd,
   onLoadSample,
 }: StudyViewProps) {
   const t = UI_TEXT[uiLang];
@@ -432,18 +429,12 @@ export function StudyView({
         <div className="empty-icon-box" aria-hidden="true">
           <FolderPlus size={26} />
         </div>
-        <h1 className="empty-title">Hali so‘z qo‘shilmagan</h1>
-        <p className="empty-desc">
-          Yangi so‘z qo‘shing yoki namuna yuklab darhol boshlang.
-        </p>
+        <h1 className="empty-title">{t.emptyTitle}</h1>
+        <p className="empty-desc">{t.emptyDesc}</p>
         <div className="empty-actions">
-          <button type="button" className="btn-indigo" onClick={onGoAdd}>
-            <Sparkles size={16} aria-hidden="true" />
-            So‘z qo‘shish
-          </button>
-          <button type="button" className="btn-ghost" onClick={onLoadSample}>
+          <button type="button" className="btn-indigo" onClick={onLoadSample}>
             <Play size={15} aria-hidden="true" />
-            Namuna yuklash
+            {t.loadSampleBtn}
           </button>
         </div>
       </section>
