@@ -79,6 +79,21 @@ export const UI_TEXT = {
     flashcardKnew: "To'g'ri topdim",
     flashcardForgot: 'Topolmadim',
     recallToggle: 'Avval eslash',
+    yodlashBtn: (round: number) => `O'qib yodlash (${round}/2)`,
+    yodlashFinishedTitle: (unit: string, round: number) =>
+      round >= 2
+        ? `${unit} — Mustahkamlash ochildi!`
+        : `${unit} — 1-yodlash tugadi!`,
+    yodlashFinishedDesc: (round: number) =>
+      round >= 2
+        ? "Ajoyib! 2 marta o'qib yodladingiz. Endi Mustahkamlash (qaytarish) rejimida bilimingizni sinang."
+        : "1-bosqich tugadi. Endi yana 1 marta o'qib yodlasangiz, Mustahkamlash rejimi ochiladi.",
+    yodlashStartNext: (round: number) =>
+      round >= 2 ? 'Mustahkamlashni boshlash' : '2-yodlashni boshlash (2/2)',
+    markHardBtn: 'Qiyin (tez-tez chiqsin)',
+    markedHardDone: 'Qiyin deb belgilandi',
+    rereadBtn: "Qayta o'qish",
+    reinforceBtn: 'Mustahkamlash',
   },
   ru: {
     study: 'Практика',
@@ -139,5 +154,20 @@ export const UI_TEXT = {
     flashcardKnew: 'Вспомнил верно',
     flashcardForgot: 'Не вспомнил',
     recallToggle: 'Сначала вспомнить',
+    yodlashBtn: (round: number) => `Учить слова (${round}/2)`,
+    yodlashFinishedTitle: (unit: string, round: number) =>
+      round >= 2
+        ? `${unit} — Закрепление открыто!`
+        : `${unit} — 1-й круг пройден!`,
+    yodlashFinishedDesc: (round: number) =>
+      round >= 2
+        ? 'Отлично! Вы прочитали и выучили слова 2 раза. Теперь закрепите их в режиме повторения.'
+        : '1-й круг завершён. Прочитайте ещё раз (2/2), чтобы открыть режим Закрепления.',
+    yodlashStartNext: (round: number) =>
+      round >= 2 ? 'Начать Закрепление' : 'Начать 2-й круг (2/2)',
+    markHardBtn: 'Сложное (повторять чаще)',
+    markedHardDone: 'Отмечено как сложное',
+    rereadBtn: 'Повторить чтение',
+    reinforceBtn: 'Закрепление',
   },
 } as const;

@@ -43,6 +43,7 @@ interface StudyViewProps {
   uiLang?: UiLang;
   unitRounds?: Record<string, number>;
   onCompleteUnitRound?: (unitName: string) => void;
+  onMarkHard?: (cardId: string) => void;
   onGoAdd: () => void;
   onLoadSample: () => void;
 }
@@ -58,6 +59,7 @@ export function StudyView({
   uiLang = 'uz',
   unitRounds = {},
   onCompleteUnitRound,
+  onMarkHard,
   onGoAdd,
   onLoadSample,
 }: StudyViewProps) {
@@ -76,6 +78,12 @@ export function StudyView({
   const [quizTitle, setQuizTitle] = useState<string | null>(null);
   const [quizUnitName, setQuizUnitName] = useState<string | null>(null);
   const [quizSourceCards, setQuizSourceCards] = useState<WordCard[]>([]);
+
+  // Yodlash (Read & Memorize 2 rounds) state
+  const [yodlashUnit, setYodlashUnit] = useState<UnitGroup | null>(null);
+  const [yodlashIdx, setYodlashIdx] = useState(0);
+  const [yodlashHardIds, setYodlashHardIds] = useState<Record<string, boolean>>({});
+  const [yodlashDoneRound, setYodlashDoneRound] = useState<number | null>(null);
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [initialQueueSize, setInitialQueueSize] = useState<number>(0);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
@@ -137,6 +145,37 @@ export function StudyView({
       autoPlayTimerRef.current = window.setTimeout(step, 3000);
     };
     step();
+  };
+
+  const startYodlash = (unit: UnitGroup) => {
+    if (unit.cards.length === 0) return;
+    stopAutoPlay();
+    setYodlashUnit(unit);
+    setYodlashIdx(0);
+    setYodlashHardIds({});
+    setYodlashDoneRound(null);
+    const first = unit.cards[0];
+    if (first) speakEnglish(first.en, first.audioUrl);
+  };
+
+  const exitYodlash = () => {
+    setYodlashUnit(null);
+    setYodlashIdx(0);
+    setYodlashDoneRound(null);
+  };
+
+  const handleYodlashNext = () => {
+    if (!yodlashUnit) return;
+    const nextIdx = yodlashIdx + 1;
+    if (nextIdx >= yodlashUnit.cards.length) {
+      const prevRounds = unitRounds[yodlashUnit.unitName] ?? 0;
+      onCompleteUnitRound?.(yodlashUnit.unitName);
+      setYodlashDoneRound(prevRounds + 1);
+      return;
+    }
+    setYodlashIdx(nextIdx);
+    const nextWord = yodlashUnit.cards[nextIdx];
+    if (nextWord) speakEnglish(nextWord.en, nextWord.audioUrl);
   };
 
   const startQuiz = (targetCards: WordCard[], title: string, unitName: string | null = null) => {
@@ -347,7 +386,7 @@ export function StudyView({
       }
     }
 
-    if (rest.length === 0 && quizUnitName) {
+    if (rest.length === 0 && quizUnitName && (unitRounds[quizUnitName] ?? 0) >= 2) {
       onCompleteUnitRound?.(quizUnitName);
     }
 
@@ -418,6 +457,243 @@ export function StudyView({
         words={gameUnit.cards}
         onClose={() => setGameUnit(null)}
       />
+    );
+  }
+
+  // Active 2-Round Yodlash (Read & Memorize) Screen
+  if (yodlashUnit) {
+    if (yodlashDoneRound !== null) {
+      const unlocked = yodlashDoneRound >= 2;
+      const donePct = unlocked ? 100 : 50;
+      return (
+        <section className="empty-card" aria-label={t.finish}>
+          <div
+            className="empty-icon-box"
+            style={{
+              backgroundColor: unlocked
+                ? 'var(--accent-green-soft)'
+                : 'var(--accent-indigo-soft)',
+              color: unlocked ? 'var(--accent-green)' : 'var(--accent-brand)',
+            }}
+            aria-hidden="true"
+          >
+            <CheckCircle2 size={28} />
+          </div>
+
+          <div style={{ width: '100%', maxWidth: 320, marginBottom: 14 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: 11,
+                fontWeight: 600,
+                color: unlocked ? 'var(--accent-green)' : 'var(--accent-brand)',
+                marginBottom: 5,
+              }}
+            >
+              <span>
+                {unlocked ? t.stageReinforce : t.stageYodlash(yodlashDoneRound)}
+              </span>
+              <span className="mono">{donePct}%</span>
+            </div>
+            <div
+              style={{
+                height: 7,
+                width: '100%',
+                borderRadius: 999,
+                background: 'rgba(148, 163, 255, 0.14)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  height: '100%',
+                  width: `${donePct}%`,
+                  borderRadius: 999,
+                  background: unlocked
+                    ? 'linear-gradient(90deg, #22c55e, #4ade80)'
+                    : 'linear-gradient(90deg, #6366f1, #a78bfa)',
+                  transition: 'width 550ms cubic-bezier(0.16, 1, 0.3, 1)',
+                }}
+              />
+            </div>
+          </div>
+
+          <h1 className="empty-title">
+            {t.yodlashFinishedTitle(yodlashUnit.unitName, yodlashDoneRound)}
+          </h1>
+          <p className="empty-desc">{t.yodlashFinishedDesc(yodlashDoneRound)}</p>
+
+          <div className="empty-actions">
+            <button
+              type="button"
+              className={unlocked ? 'btn-green' : 'btn-indigo'}
+              onClick={() => {
+                const target = yodlashUnit;
+                if (unlocked) {
+                  exitYodlash();
+                  startQuiz(target.cards, target.unitName, target.unitName);
+                } else {
+                  startYodlash(target);
+                }
+              }}
+            >
+              <Play size={16} aria-hidden="true" />
+              {t.yodlashStartNext(yodlashDoneRound)}
+            </button>
+            <button type="button" className="btn-ghost" onClick={exitYodlash}>
+              <ArrowLeft size={16} aria-hidden="true" />
+              {t.back}
+            </button>
+          </div>
+        </section>
+      );
+    }
+
+    const w = yodlashUnit.cards[yodlashIdx];
+    const currentRound = Math.min(2, (unitRounds[yodlashUnit.unitName] ?? 0) + 1);
+    const completedBefore = Math.min(1, unitRounds[yodlashUnit.unitName] ?? 0);
+    const ratio = (yodlashIdx + 1) / yodlashUnit.cards.length;
+    const fillPct = Math.round(((completedBefore + ratio) / 2) * 100);
+    const isMarkedHard = Boolean(yodlashHardIds[w.id]);
+
+    return (
+      <section aria-label={t.stageYodlash(currentRound)}>
+        <div className="toolbar-row" style={{ marginBottom: 10 }}>
+          <button type="button" className="btn-ghost" onClick={exitYodlash}>
+            <ArrowLeft size={15} aria-hidden="true" />
+            {t.back}
+          </button>
+
+          <span className="chip is-accent mono">
+            {yodlashUnit.unitName} · {yodlashIdx + 1}/{yodlashUnit.cards.length}
+          </span>
+        </div>
+
+        <div className="wc-card mobile-quiz-card">
+          <div style={{ marginBottom: 14 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: 11,
+                fontWeight: 600,
+                color: 'var(--accent-brand)',
+                marginBottom: 5,
+              }}
+            >
+              <span>{t.stageYodlash(currentRound)}</span>
+              <span className="mono">{fillPct}%</span>
+            </div>
+            <div
+              style={{
+                height: 6,
+                width: '100%',
+                borderRadius: 999,
+                background: 'rgba(148, 163, 255, 0.14)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  height: '100%',
+                  width: `${Math.max(4, fillPct)}%`,
+                  borderRadius: 999,
+                  background: 'linear-gradient(90deg, #6366f1, #a78bfa)',
+                  transition: 'width 550ms cubic-bezier(0.16, 1, 0.3, 1)',
+                }}
+              />
+            </div>
+          </div>
+
+          <div
+            style={{
+              textAlign: 'center',
+              padding: '22px 12px',
+              borderRadius: 16,
+              background: 'var(--bg-surface-2)',
+              border: '1px solid var(--border-subtle)',
+              marginBottom: 14,
+            }}
+          >
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 10,
+                marginBottom: 8,
+              }}
+            >
+              <h1 className="quiz-word-text" style={{ margin: 0 }}>
+                {w.en}
+              </h1>
+              <button
+                type="button"
+                className="btn-icon-round"
+                aria-label={t.pronounce}
+                onClick={() => speakEnglish(w.en, w.audioUrl)}
+              >
+                <Volume2 size={20} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div
+              style={{
+                fontSize: 18,
+                fontWeight: 600,
+                color: 'var(--accent-green)',
+                marginTop: 4,
+              }}
+            >
+              {w.uz}
+            </div>
+
+            {w.example && (
+              <div
+                style={{
+                  marginTop: 10,
+                  fontSize: 13,
+                  color: 'var(--text-muted)',
+                }}
+              >
+                💡 {w.example}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <button
+              type="button"
+              className="btn-indigo"
+              style={{ width: '100%', minHeight: 52, fontSize: 15 }}
+              onClick={handleYodlashNext}
+            >
+              {yodlashIdx + 1 >= yodlashUnit.cards.length ? t.finish : t.next}
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={isMarkedHard}
+              style={{
+                width: '100%',
+                minHeight: 42,
+                fontSize: 13,
+                color: isMarkedHard ? 'var(--accent-amber)' : 'var(--text-muted)',
+                borderColor: isMarkedHard ? 'rgba(250, 204, 21, 0.4)' : undefined,
+              }}
+              onClick={() => {
+                setYodlashHardIds((prev) => ({ ...prev, [w.id]: true }));
+                onMarkHard?.(w.id);
+              }}
+            >
+              {isMarkedHard ? `✓ ${t.markedHardDone}` : `🔥 ${t.markHardBtn}`}
+            </button>
+          </div>
+        </div>
+      </section>
     );
   }
 
@@ -1025,15 +1301,49 @@ export function StudyView({
                 </div>
 
                 <div className="popup-task-actions" style={{ marginTop: 4 }}>
-                  <button
-                    type="button"
-                    className="btn-indigo"
-                    style={{ flex: 1, minHeight: 46, fontSize: 14 }}
-                    onClick={() => startQuiz(unit.cards, unit.unitName, unit.unitName)}
-                  >
-                    <Play size={16} aria-hidden="true" />
-                    {t.testBtn(unit.cards.length)}
-                  </button>
+                  {!unitReinforce ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-indigo"
+                        style={{ flex: 1, minHeight: 46, fontSize: 14 }}
+                        onClick={() => startYodlash(unit)}
+                      >
+                        <BookOpen size={16} aria-hidden="true" />
+                        {t.yodlashBtn(Math.min(2, rounds + 1))}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        style={{ minHeight: 46, paddingInline: 12 }}
+                        onClick={() => startQuiz(unit.cards, unit.unitName, unit.unitName)}
+                      >
+                        <Play size={15} aria-hidden="true" />
+                        {t.testBtn(unit.cards.length)}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-green"
+                        style={{ flex: 1, minHeight: 46, fontSize: 14 }}
+                        onClick={() => startQuiz(unit.cards, unit.unitName, unit.unitName)}
+                      >
+                        <Brain size={16} aria-hidden="true" />
+                        {t.reinforceBtn} ({unit.cards.length})
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        style={{ minHeight: 46, paddingInline: 12 }}
+                        onClick={() => startYodlash(unit)}
+                        title={t.rereadBtn}
+                      >
+                        <BookOpen size={15} aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
 
                   <button
                     type="button"

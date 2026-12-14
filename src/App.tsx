@@ -309,6 +309,20 @@ export function App() {
     setStats((prev) => recordReviewStat(prev, isCorrect));
   };
 
+  const handleMarkHard = (cardId: string) => {
+    setCards((prev) =>
+      prev.map((c) => {
+        if (c.id !== cardId) return c;
+        const nextDiff = Math.min(100, (c.difficultyScore ?? 20) + 35);
+        return {
+          ...c,
+          difficultyScore: nextDiff,
+          wrongCount: c.wrongCount + 1,
+        };
+      })
+    );
+  };
+
   const handleCompleteUnitLevel = (unitName: string, currentStage: number) => {
     const now = Date.now();
     const nextStage = Math.min(currentStage + 1, 7);
@@ -858,6 +872,7 @@ export function App() {
               uiLang={uiLang}
               unitRounds={unitRounds}
               onCompleteUnitRound={handleCompleteUnitRound}
+              onMarkHard={handleMarkHard}
               onGoAdd={() => navigateTo('add')}
               onLoadSample={handleLoadSample}
             />
