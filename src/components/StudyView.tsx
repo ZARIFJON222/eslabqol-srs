@@ -11,6 +11,7 @@ import {
   Headphones,
   Play,
   RotateCcw,
+  SkipForward,
   Square,
   Volume2,
   XCircle,
@@ -42,6 +43,7 @@ interface StudyViewProps {
   uiLang?: UiLang;
   unitRounds?: Record<string, number>;
   onCompleteUnitRound?: (unitName: string) => void;
+  onSkipYodlash?: (unitName: string) => void;
   onMarkHard?: (cardId: string) => void;
   onLoadSample: () => void;
 }
@@ -57,6 +59,7 @@ export function StudyView({
   uiLang = 'uz',
   unitRounds = {},
   onCompleteUnitRound,
+  onSkipYodlash,
   onMarkHard,
   onLoadSample,
 }: StudyViewProps) {
@@ -159,6 +162,12 @@ export function StudyView({
     setYodlashUnit(null);
     setYodlashIdx(0);
     setYodlashDoneRound(null);
+  };
+
+  const skipYodlashToReinforce = (unit: UnitGroup) => {
+    onSkipYodlash?.(unit.unitName);
+    exitYodlash();
+    startQuiz(unit.cards, unit.unitName, unit.unitName);
   };
 
   const handleYodlashNext = () => {
@@ -550,15 +559,27 @@ export function StudyView({
 
     return (
       <section aria-label={t.stageYodlash(currentRound)}>
-        <div className="toolbar-row" style={{ marginBottom: 10 }}>
+        <div className="toolbar-row" style={{ marginBottom: 10, gap: 8 }}>
           <button type="button" className="btn-ghost" onClick={exitYodlash}>
             <ArrowLeft size={15} aria-hidden="true" />
             {t.back}
           </button>
 
-          <span className="chip is-accent mono">
-            {yodlashUnit.unitName} · {yodlashIdx + 1}/{yodlashUnit.cards.length}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="btn-ghost"
+              style={{ minHeight: 34, padding: '4px 10px', fontSize: 12 }}
+              onClick={() => skipYodlashToReinforce(yodlashUnit)}
+            >
+              <SkipForward size={14} aria-hidden="true" />
+              {t.skipYodlashBtn}
+            </button>
+
+            <span className="chip is-accent mono">
+              {yodlashUnit.unitName} · {yodlashIdx + 1}/{yodlashUnit.cards.length}
+            </span>
+          </div>
         </div>
 
         <div className="wc-card mobile-quiz-card">
@@ -1307,10 +1328,10 @@ export function StudyView({
                         type="button"
                         className="btn-ghost"
                         style={{ minHeight: 46, paddingInline: 12 }}
-                        onClick={() => startQuiz(unit.cards, unit.unitName, unit.unitName)}
+                        onClick={() => skipYodlashToReinforce(unit)}
                       >
-                        <Play size={15} aria-hidden="true" />
-                        {t.testBtn(unit.cards.length)}
+                        <SkipForward size={15} aria-hidden="true" />
+                        {t.skipYodlashBtn}
                       </button>
                     </>
                   ) : (

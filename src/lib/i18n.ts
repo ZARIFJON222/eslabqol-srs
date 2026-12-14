@@ -94,6 +94,7 @@ export const UI_TEXT = {
     markedHardDone: 'Qiyin deb belgilandi',
     rereadBtn: "Qayta o'qish",
     reinforceBtn: 'Mustahkamlash',
+    skipYodlashBtn: "O'tkazib yuborish",
   },
   ru: {
     study: 'Практика',
@@ -169,5 +170,6 @@ export const UI_TEXT = {
     markedHardDone: 'Отмечено как сложное',
     rereadBtn: 'Повторить чтение',
     reinforceBtn: 'Закрепление',
+    skipYodlashBtn: 'Пропустить',
   },
 } as const;

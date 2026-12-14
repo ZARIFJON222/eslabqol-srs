@@ -60,6 +60,11 @@ export function App() {
     setUnitRounds(saveUnitRound(unitName, nextCount));
   };
 
+  const handleSkipYodlash = (unitName: string) => {
+    const nextCount = Math.max(2, unitRounds[unitName] ?? 0);
+    setUnitRounds(saveUnitRound(unitName, nextCount));
+  };
+
   // Voice settings
   const [voices, setVoices] = useState<VoiceOption[]>(() => getEnglishVoices());
   const [voiceUri, setVoiceUri] = useState<string>(() => getSelectedVoiceUri());
@@ -453,6 +458,7 @@ export function App() {
             uiLang={uiLang}
             unitRounds={unitRounds}
             onCompleteUnitRound={handleCompleteUnitRound}
+            onSkipYodlash={handleSkipYodlash}
             onMarkHard={handleMarkHard}
             onLoadSample={handleLoadSample}
           />
