@@ -87,10 +87,31 @@ export function StudyView({
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [initialQueueSize, setInitialQueueSize] = useState<number>(0);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
-  const [recallGateEnabled, setRecallGateEnabled] = useState<boolean>(true);
+  const [quizStyle, setQuizStyle] = useState<'choices' | 'recall' | 'flashcard'>(() => {
+    try {
+      const saved = localStorage.getItem('eslabqol_quiz_style_v1');
+      if (saved === 'choices' || saved === 'recall' || saved === 'flashcard') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'choices';
+  });
   const [optionsRevealed, setOptionsRevealed] = useState<boolean>(false);
   const [flashcardRevealed, setFlashcardRevealed] = useState<boolean>(false);
   const [manualResult, setManualResult] = useState<'correct' | 'wrong' | null>(null);
+
+  const changeQuizStyle = (next: 'choices' | 'recall' | 'flashcard') => {
+    setQuizStyle(next);
+    setOptionsRevealed(false);
+    setFlashcardRevealed(false);
+    try {
+      localStorage.setItem('eslabqol_quiz_style_v1', next);
+    } catch {
+      // ignore
+    }
+  };
   const [questionNonce, setQuestionNonce] = useState(0);
   const [wrongInRun, setWrongInRun] = useState(0);
   const [answeredInRun, setAnsweredInRun] = useState(0);
@@ -765,40 +786,35 @@ export function StudyView({
 
     return (
       <section aria-label={t.study}>
-        <div className="toolbar-row" style={{ marginBottom: 10, gap: 8 }}>
+        <div className="toolbar-row" style={{ marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="btn-ghost" onClick={exitQuiz}>
             <ArrowLeft size={15} aria-hidden="true" />
             {t.back}
           </button>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {!isReinforce && (
+          <div className="pill-switch" role="group" aria-label="Test turi">
+            {(
+              [
+                ['choices', t.styleChoices],
+                ['recall', t.styleRecall],
+                ['flashcard', t.styleFlashcard],
+              ] as const
+            ).map(([val, label]) => (
               <button
+                key={val}
                 type="button"
-                className={`pill-switch-btn ${recallGateEnabled ? 'is-active' : ''}`}
-                style={{
-                  minHeight: 30,
-                  padding: '4px 10px',
-                  fontSize: 11,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 999,
-                }}
-                onClick={() => {
-                  setRecallGateEnabled((v) => !v);
-                  setOptionsRevealed(false);
-                }}
+                className={`pill-switch-btn ${quizStyle === val ? 'is-active' : ''}`}
+                style={{ minHeight: 30, padding: '4px 10px', fontSize: 11 }}
+                onClick={() => changeQuizStyle(val)}
               >
-                <Brain size={12} aria-hidden="true" />
-                {t.recallToggle}
+                {label}
               </button>
-            )}
-            <span className="chip is-accent mono">
-              {quizTitle} · {t.left}: {queueIds.length}
-            </span>
+            ))}
           </div>
+
+          <span className="chip is-accent mono">
+            {quizTitle} · {t.left}: {queueIds.length}
+          </span>
         </div>
 
         <div className="wc-card mobile-quiz-card">
@@ -882,7 +898,7 @@ export function StudyView({
               )}
           </div>
 
-          {isReinforce && !selectedOptionId ? (
+          {quizStyle === 'flashcard' && !selectedOptionId ? (
             !flashcardRevealed ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <p
@@ -969,7 +985,7 @@ export function StudyView({
                 </div>
               </div>
             )
-          ) : recallGateEnabled && !optionsRevealed && !selectedOptionId ? (
+          ) : quizStyle === 'recall' && !optionsRevealed && !selectedOptionId ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <p
                 style={{
@@ -1117,7 +1133,13 @@ export function StudyView({
     <section aria-label="Tezkor yodlash">
       <div
         className="toolbar-row"
-        style={{ maxWidth: 580, marginInline: 'auto', marginBottom: 14 }}
+        style={{
+          maxWidth: 580,
+          marginInline: 'auto',
+          marginBottom: 14,
+          flexWrap: 'wrap',
+          gap: 8,
+        }}
       >
         <div className="pill-switch" role="group" aria-label="Savol yo‘nalishi">
           {(
@@ -1132,6 +1154,26 @@ export function StudyView({
               className={`pill-switch-btn ${modePref === val ? 'is-active' : ''}`}
               style={{ minHeight: 34, padding: '5px 12px', fontSize: 13 }}
               onClick={() => setModePref(val)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="pill-switch" role="group" aria-label="Test turi">
+          {(
+            [
+              ['choices', t.styleChoices],
+              ['recall', t.styleRecall],
+              ['flashcard', t.styleFlashcard],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              className={`pill-switch-btn ${quizStyle === val ? 'is-active' : ''}`}
+              style={{ minHeight: 34, padding: '5px 10px', fontSize: 12 }}
+              onClick={() => changeQuizStyle(val)}
             >
               {label}
             </button>

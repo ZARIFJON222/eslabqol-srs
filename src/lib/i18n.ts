@@ -95,6 +95,9 @@ export const UI_TEXT = {
     rereadBtn: "Qayta o'qish",
     reinforceBtn: 'Mustahkamlash',
     skipYodlashBtn: "O'tkazib yuborish",
+    styleChoices: 'Variantli',
+    styleRecall: 'Avval eslash',
+    styleFlashcard: 'Variantsiz',
   },
   ru: {
     study: 'Практика',
@@ -171,5 +174,8 @@ export const UI_TEXT = {
     rereadBtn: 'Повторить чтение',
     reinforceBtn: 'Закрепление',
     skipYodlashBtn: 'Пропустить',
+    styleChoices: 'С вариантами',
+    styleRecall: 'Сначала вспомнить',
+    styleFlashcard: 'Без вариантов',
   },
 } as const;
