@@ -1,5 +1,5 @@
 import type { DailyStats, WordCard } from '../types';
-import { buildUnits15To17Cards } from '../data/units15to17';
+import { buildUnits15To17Cards, UNITS_15_TO_17_WORDS } from '../data/units15to17';
 
 const CARDS_KEY = 'eslabqol_cards_v1';
 const SAFE_BACKUP_KEY = 'eslabqol_safe_backup_v1';
@@ -53,7 +53,10 @@ export function loadCards(): WordCard[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed as WordCard[];
+        const exMap = new Map(UNITS_15_TO_17_WORDS.map((w) => [w.en, w.example]));
+        return (parsed as WordCard[]).map((c) =>
+          !c.example && exMap.has(c.en) ? { ...c, example: exMap.get(c.en) } : c
+        );
       }
     }
     // Fallback to safe backup if main key was somehow cleared

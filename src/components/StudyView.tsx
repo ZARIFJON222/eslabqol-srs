@@ -3,7 +3,9 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Brain,
   CheckCircle2,
+  Eye,
   FolderPlus,
   Gamepad2,
   Headphones,
@@ -77,6 +79,10 @@ export function StudyView({
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [initialQueueSize, setInitialQueueSize] = useState<number>(0);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const [recallGateEnabled, setRecallGateEnabled] = useState<boolean>(true);
+  const [optionsRevealed, setOptionsRevealed] = useState<boolean>(false);
+  const [flashcardRevealed, setFlashcardRevealed] = useState<boolean>(false);
+  const [manualResult, setManualResult] = useState<'correct' | 'wrong' | null>(null);
   const [questionNonce, setQuestionNonce] = useState(0);
   const [wrongInRun, setWrongInRun] = useState(0);
   const [lastAnswerMeta, setLastAnswerMeta] = useState<{
@@ -149,6 +155,9 @@ export function StudyView({
     setQueueIds(ids);
     setInitialQueueSize(ids.length);
     setSelectedOptionId(null);
+    setOptionsRevealed(false);
+    setFlashcardRevealed(false);
+    setManualResult(null);
     setLastAnswerMeta(null);
     setWrongInRun(0);
     questionShownAtRef.current = Date.now();
@@ -160,6 +169,9 @@ export function StudyView({
     setQuizUnitName(null);
     setQueueIds([]);
     setSelectedOptionId(null);
+    setOptionsRevealed(false);
+    setFlashcardRevealed(false);
+    setManualResult(null);
     setLastAnswerMeta(null);
   };
 
@@ -228,12 +240,38 @@ export function StudyView({
     );
   };
 
+  const handleManualCheck = (isCorrect: boolean) => {
+    if (!currentCard || !activeQuestion || manualResult) return;
+    const elapsedMs = Math.max(200, Date.now() - questionShownAtRef.current);
+    const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
+    const shouldRequeue =
+      usedRequeues < 3 && (!isCorrect || elapsedMs >= 5500);
+
+    setManualResult(isCorrect ? 'correct' : 'wrong');
+    setSelectedOptionId(isCorrect ? '__manual_ok__' : '__manual_err__');
+    setLastAnswerMeta({ ms: elapsedMs, requeued: shouldRequeue });
+    if (!isCorrect) {
+      setWrongInRun((n) => n + 1);
+    }
+
+    speakEnglish(currentCard.en, currentCard.audioUrl);
+    onAnswer(
+      currentCard.id,
+      isCorrect,
+      activeQuestion.chosenDistractors,
+      elapsedMs
+    );
+  };
+
   const handleNext = () => {
     if (!currentCard || !selectedOptionId) return;
-    const chosenOpt = activeQuestion?.options.find(
-      (o) => o.id === selectedOptionId
-    );
-    const wasWrong = chosenOpt ? !chosenOpt.isCorrect : false;
+    const wasWrong =
+      manualResult !== null
+        ? manualResult === 'wrong'
+        : Boolean(
+            activeQuestion?.options.find((o) => o.id === selectedOptionId)
+              ?.isCorrect === false
+          );
     const elapsedMs = lastAnswerMeta?.ms ?? 0;
     const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
 
@@ -257,6 +295,9 @@ export function StudyView({
 
     setQueueIds(rest);
     setSelectedOptionId(null);
+    setOptionsRevealed(false);
+    setFlashcardRevealed(false);
+    setManualResult(null);
     setLastAnswerMeta(null);
     setQuestionNonce((n) => n + 1);
   };
@@ -380,15 +421,40 @@ export function StudyView({
 
     return (
       <section aria-label={t.study}>
-        <div className="toolbar-row" style={{ marginBottom: 10 }}>
+        <div className="toolbar-row" style={{ marginBottom: 10, gap: 8 }}>
           <button type="button" className="btn-ghost" onClick={exitQuiz}>
             <ArrowLeft size={15} aria-hidden="true" />
             {t.back}
           </button>
 
-          <span className="chip is-accent mono">
-            {quizTitle} · {t.left}: {queueIds.length}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {!isReinforce && (
+              <button
+                type="button"
+                className={`pill-switch-btn ${recallGateEnabled ? 'is-active' : ''}`}
+                style={{
+                  minHeight: 30,
+                  padding: '4px 10px',
+                  fontSize: 11,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 999,
+                }}
+                onClick={() => {
+                  setRecallGateEnabled((v) => !v);
+                  setOptionsRevealed(false);
+                }}
+              >
+                <Brain size={12} aria-hidden="true" />
+                {t.recallToggle}
+              </button>
+            )}
+            <span className="chip is-accent mono">
+              {quizTitle} · {t.left}: {queueIds.length}
+            </span>
+          </div>
         </div>
 
         <div className="wc-card mobile-quiz-card">
@@ -472,37 +538,165 @@ export function StudyView({
               )}
           </div>
 
-          <div className="choices-grid" role="list">
-            {activeQuestion.options.map((opt, idx) => {
-              const isSelected = selectedOptionId === opt.id;
-              let stateClass = '';
-              if (selectedOptionId) {
-                if (opt.isCorrect) stateClass = 'is-correct';
-                else if (isSelected) stateClass = 'is-wrong';
-                else stateClass = 'is-dimmed';
-              }
-
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  disabled={Boolean(selectedOptionId)}
-                  className={`choice-card ${stateClass}`}
-                  onClick={() => handleChoose(opt)}
+          {isReinforce && !selectedOptionId ? (
+            !flashcardRevealed ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <p
+                  style={{
+                    margin: 0,
+                    textAlign: 'center',
+                    fontSize: 12,
+                    color: 'var(--text-muted)',
+                  }}
                 >
-                  <span className="choice-num">{idx + 1}</span>
-                  <span>{opt.label}</span>
+                  {t.recallPrompt}
+                </p>
+                <button
+                  type="button"
+                  className="btn-indigo"
+                  style={{ width: '100%', minHeight: 52, fontSize: 15 }}
+                  onClick={() => {
+                    setFlashcardRevealed(true);
+                    speakEnglish(currentCard.en, currentCard.audioUrl);
+                  }}
+                >
+                  <Eye size={18} aria-hidden="true" />
+                  {t.flashcardReveal}
                 </button>
-              );
-            })}
-          </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div
+                  style={{
+                    borderRadius: 14,
+                    border: '1px solid var(--border-strong)',
+                    background: 'var(--bg-surface-2)',
+                    padding: '14px 16px',
+                    textAlign: 'center',
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 22,
+                      fontWeight: 700,
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {activeQuestion.mode === 'uz-to-en'
+                      ? currentCard.en
+                      : currentCard.uz}
+                  </div>
+                  {currentCard.example && (
+                    <div
+                      style={{
+                        marginTop: 6,
+                        fontSize: 12,
+                        color: 'var(--accent-brand)',
+                      }}
+                    >
+                      💡 {currentCard.example}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{
+                      minHeight: 50,
+                      borderColor: 'rgba(244, 63, 94, 0.45)',
+                      color: 'var(--accent-red)',
+                      fontWeight: 600,
+                    }}
+                    onClick={() => handleManualCheck(false)}
+                  >
+                    <XCircle size={17} aria-hidden="true" />
+                    {t.flashcardForgot}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-green"
+                    style={{ minHeight: 50, fontWeight: 600 }}
+                    onClick={() => handleManualCheck(true)}
+                  >
+                    <CheckCircle2 size={17} aria-hidden="true" />
+                    {t.flashcardKnew}
+                  </button>
+                </div>
+              </div>
+            )
+          ) : recallGateEnabled && !optionsRevealed && !selectedOptionId ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <p
+                style={{
+                  margin: 0,
+                  textAlign: 'center',
+                  fontSize: 12,
+                  color: 'var(--text-muted)',
+                }}
+              >
+                {t.recallPrompt}
+              </p>
+              <button
+                type="button"
+                className="btn-indigo"
+                style={{ width: '100%', minHeight: 52, fontSize: 15 }}
+                onClick={() => setOptionsRevealed(true)}
+              >
+                <Brain size={18} aria-hidden="true" />
+                {t.recallShowOptions}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{
+                  width: '100%',
+                  minHeight: 44,
+                  fontSize: 13,
+                  color: 'var(--text-muted)',
+                }}
+                onClick={() => handleManualCheck(false)}
+              >
+                <XCircle size={15} aria-hidden="true" />
+                {t.recallDontKnow}
+              </button>
+            </div>
+          ) : !manualResult ? (
+            <div className="choices-grid" role="list">
+              {activeQuestion.options.map((opt, idx) => {
+                const isSelected = selectedOptionId === opt.id;
+                let stateClass = '';
+                if (selectedOptionId) {
+                  if (opt.isCorrect) stateClass = 'is-correct';
+                  else if (isSelected) stateClass = 'is-wrong';
+                  else stateClass = 'is-dimmed';
+                }
+
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={Boolean(selectedOptionId)}
+                    className={`choice-card ${stateClass}`}
+                    onClick={() => handleChoose(opt)}
+                  >
+                    <span className="choice-num">{idx + 1}</span>
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
 
           {selectedOptionId &&
             (() => {
-              const isOk = Boolean(
-                activeQuestion.options.find((o) => o.id === selectedOptionId)
-                  ?.isCorrect
-              );
+              const isOk =
+                manualResult !== null
+                  ? manualResult === 'correct'
+                  : Boolean(
+                      activeQuestion.options.find((o) => o.id === selectedOptionId)
+                        ?.isCorrect
+                    );
 
               return (
                 <div
@@ -522,7 +716,7 @@ export function StudyView({
                       ) : (
                         <>
                           <XCircle size={18} aria-hidden="true" />
-                          {t.wrongLabel} {currentCard.en}
+                          {t.wrongLabel} {currentCard.en} ({currentCard.uz})
                         </>
                       )}
                     </span>
@@ -544,6 +738,18 @@ export function StudyView({
                       </span>
                     )}
                   </div>
+                  {currentCard.example && (
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
+                        marginTop: 4,
+                        marginBottom: 8,
+                      }}
+                    >
+                      💡 {currentCard.example}
+                    </div>
+                  )}
 
                   <button
                     type="button"
