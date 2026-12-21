@@ -359,39 +359,8 @@ export function StudyView({
     );
   };
 
-  const handleManualCheck = (isCorrect: boolean) => {
-    if (!currentCard || !activeQuestion || manualResult) return;
-    const elapsedMs = Math.max(200, Date.now() - questionShownAtRef.current);
-    const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
-    const shouldRequeue =
-      usedRequeues < MAX_EXTRA_REQUEUES && (!isCorrect || elapsedMs >= 5000);
-
-    setManualResult(isCorrect ? 'correct' : 'wrong');
-    setSelectedOptionId(isCorrect ? '__manual_ok__' : '__manual_err__');
-    setLastAnswerMeta({ ms: elapsedMs, requeued: shouldRequeue });
-    if (!isCorrect) {
-      setWrongInRun((n) => n + 1);
-    }
-
-    speakEnglish(currentCard.en, currentCard.audioUrl);
-    onAnswer(
-      currentCard.id,
-      isCorrect,
-      activeQuestion.chosenDistractors,
-      elapsedMs
-    );
-  };
-
-  const handleNext = () => {
-    if (!currentCard || !selectedOptionId) return;
-    const wasWrong =
-      manualResult !== null
-        ? manualResult === 'wrong'
-        : Boolean(
-            activeQuestion?.options.find((o) => o.id === selectedOptionId)
-              ?.isCorrect === false
-          );
-    const elapsedMs = lastAnswerMeta?.ms ?? 0;
+  const advanceQueue = (wasWrong: boolean, elapsedMs: number) => {
+    if (!currentCard) return;
     const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
 
     seenCountRef.current[currentCard.id] =
@@ -432,6 +401,48 @@ export function StudyView({
     setManualResult(null);
     setLastAnswerMeta(null);
     setQuestionNonce((n) => n + 1);
+  };
+
+  const handleManualCheck = (isCorrect: boolean, autoAdvance: boolean = false) => {
+    if (!currentCard || !activeQuestion || manualResult) return;
+    const elapsedMs = Math.max(200, Date.now() - questionShownAtRef.current);
+    const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
+    const shouldRequeue =
+      usedRequeues < MAX_EXTRA_REQUEUES && (!isCorrect || elapsedMs >= 5000);
+
+    if (!isCorrect) {
+      setWrongInRun((n) => n + 1);
+    }
+
+    speakEnglish(currentCard.en, currentCard.audioUrl);
+    onAnswer(
+      currentCard.id,
+      isCorrect,
+      activeQuestion.chosenDistractors,
+      elapsedMs
+    );
+
+    if (autoAdvance) {
+      advanceQueue(!isCorrect, elapsedMs);
+      return;
+    }
+
+    setManualResult(isCorrect ? 'correct' : 'wrong');
+    setSelectedOptionId(isCorrect ? '__manual_ok__' : '__manual_err__');
+    setLastAnswerMeta({ ms: elapsedMs, requeued: shouldRequeue });
+  };
+
+  const handleNext = () => {
+    if (!currentCard || !selectedOptionId) return;
+    const wasWrong =
+      manualResult !== null
+        ? manualResult === 'wrong'
+        : Boolean(
+            activeQuestion?.options.find((o) => o.id === selectedOptionId)
+              ?.isCorrect === false
+          );
+    const elapsedMs = lastAnswerMeta?.ms ?? 0;
+    advanceQueue(wasWrong, elapsedMs);
   };
 
   useEffect(() => {
@@ -989,7 +1000,7 @@ export function StudyView({
                       color: 'var(--accent-red)',
                       fontWeight: 600,
                     }}
-                    onClick={() => handleManualCheck(false)}
+                    onClick={() => handleManualCheck(false, true)}
                   >
                     <XCircle size={17} aria-hidden="true" />
                     {t.flashcardForgot}
@@ -998,7 +1009,7 @@ export function StudyView({
                     type="button"
                     className="btn-green"
                     style={{ minHeight: 50, fontWeight: 600 }}
-                    onClick={() => handleManualCheck(true)}
+                    onClick={() => handleManualCheck(true, true)}
                   >
                     <CheckCircle2 size={17} aria-hidden="true" />
                     {t.flashcardKnew}
