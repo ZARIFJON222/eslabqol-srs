@@ -6,7 +6,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { DailyStats, UiLang, WordCard } from './types';
-import { buildUnits17To18Cards } from './data/units17to18';
+import { buildUnits21To24Cards, isUnit21To24Card } from './data/units21to24';
 import { loadUiLang, saveUiLang, UI_TEXT } from './lib/i18n';
 import {
   getEnglishVoices,
@@ -130,28 +130,32 @@ export function App() {
 
         if (isCloudWipePending()) {
           const oldRemoteIds = remoteCards
-            .filter((c) => !c.id.startsWith('u1718-'))
+            .filter((c) => !isUnit21To24Card(c))
             .map((c) => c.id);
           const wipeDeleted = Array.from(
             new Set([...combinedDeleted, ...oldRemoteIds])
           );
+          const validRemote = remoteCards.filter((c) => isUnit21To24Card(c));
+          const mergedClean = mergeCardLists(
+            cardsRef.current.length > 0
+              ? cardsRef.current
+              : buildUnits21To24Cards(),
+            validRemote,
+            wipeDeleted
+          ).filter((c) => isUnit21To24Card(c));
           clearCloudWipePending();
           isApplyingRemoteRef.current = true;
           setDeletedIds(wipeDeleted);
-          const cleanLocal =
-            cardsRef.current.length > 0
-              ? cardsRef.current
-              : buildUnits17To18Cards();
-          setCards(cleanLocal);
-          void pushToCloud(syncId, cleanLocal, statsRef.current, wipeDeleted);
+          setCards(mergedClean);
+          void pushToCloud(syncId, mergedClean, statsRef.current, wipeDeleted);
           return;
         }
 
         const merged = mergeCardLists(
           cardsRef.current,
-          remoteCards,
+          remoteCards.filter((c) => isUnit21To24Card(c)),
           combinedDeleted
-        );
+        ).filter((c) => isUnit21To24Card(c));
 
         const cardsChanged =
           JSON.stringify(merged) !== JSON.stringify(cardsRef.current);
@@ -178,7 +182,9 @@ export function App() {
     for (const c of cards) {
       if (c.deck) set.add(c.deck);
     }
-    return Array.from(set).sort();
+    return Array.from(set).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true })
+    );
   }, [cards]);
 
   const selectDeckAndCloseDrawer = (deckName: string) => {
@@ -245,8 +251,8 @@ export function App() {
   };
 
   const handleLoadSample = () => {
-    const sampleCards = buildUnits17To18Cards();
-    setCards((prev) => [...sampleCards, ...prev]);
+    const sampleCards = buildUnits21To24Cards();
+    setCards(sampleCards);
   };
 
   return (

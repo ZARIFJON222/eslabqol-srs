@@ -1,11 +1,11 @@
 import type { DailyStats, WordCard } from '../types';
-import { buildUnits17To18Cards, UNITS_17_TO_18_WORDS } from '../data/units17to18';
+import { buildUnits21To24Cards, isUnit21To24Card, UNITS_21_TO_24_WORDS } from '../data/units21to24';
 
 const CARDS_KEY = 'eslabqol_cards_v1';
 const SAFE_BACKUP_KEY = 'eslabqol_safe_backup_v1';
 const STATS_KEY = 'eslabqol_stats_v1';
-const UNITS_17_18_MIGRATION_KEY = 'eslabqol_units17_18_reset_v1';
-const CLOUD_WIPE_PENDING_KEY = 'eslabqol_pending_cloud_wipe_v1718';
+const UNITS_21_24_MIGRATION_KEY = 'eslabqol_units21_24_sync_v1';
+const CLOUD_WIPE_PENDING_KEY = 'eslabqol_pending_cloud_wipe_v2124';
 const UNIT_ROUNDS_KEY = 'eslabqol_unit_rounds_v1';
 
 export function getTodayKey(date: Date = new Date()): string {
@@ -55,37 +55,60 @@ export function saveUnitRound(unitName: string, rounds: number): Record<string, 
   return map;
 }
 
+function mergeWithUnits21To24(existing: WordCard[]): WordCard[] {
+  const seed = buildUnits21To24Cards();
+  const byId = new Map<string, WordCard>();
+  const exMap = new Map(UNITS_21_TO_24_WORDS.map((w) => [w.id, w.example]));
+
+  for (const c of existing) {
+    if (!isUnit21To24Card(c)) continue;
+    byId.set(c.id, !c.example && exMap.has(c.id) ? { ...c, example: exMap.get(c.id) } : c);
+  }
+  for (const s of seed) {
+    if (!byId.has(s.id)) {
+      byId.set(s.id, s);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 export function loadCards(): WordCard[] {
   try {
-    if (!localStorage.getItem(UNITS_17_18_MIGRATION_KEY)) {
-      const fresh = buildUnits17To18Cards();
-      localStorage.setItem(CARDS_KEY, JSON.stringify(fresh));
-      localStorage.setItem(SAFE_BACKUP_KEY, JSON.stringify(fresh));
-      localStorage.setItem(UNIT_ROUNDS_KEY, JSON.stringify({}));
+    if (!localStorage.getItem(UNITS_21_24_MIGRATION_KEY)) {
+      let existing: WordCard[] = [];
+      const prevRaw = localStorage.getItem(CARDS_KEY) || localStorage.getItem(SAFE_BACKUP_KEY);
+      if (prevRaw) {
+        try {
+          const parsed = JSON.parse(prevRaw);
+          if (Array.isArray(parsed)) existing = parsed as WordCard[];
+        } catch {
+          // ignore
+        }
+      }
+      const next = mergeWithUnits21To24(existing);
+      localStorage.setItem(CARDS_KEY, JSON.stringify(next));
+      localStorage.setItem(SAFE_BACKUP_KEY, JSON.stringify(next));
       localStorage.setItem(CLOUD_WIPE_PENDING_KEY, '1');
-      localStorage.setItem(UNITS_17_18_MIGRATION_KEY, '1');
-      return fresh;
+      localStorage.setItem(UNITS_21_24_MIGRATION_KEY, '1');
+      return next;
     }
 
     const raw = localStorage.getItem(CARDS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        const exMap = new Map(UNITS_17_TO_18_WORDS.map((w) => [w.en, w.example]));
-        return (parsed as WordCard[]).map((c) =>
-          !c.example && exMap.has(c.en) ? { ...c, example: exMap.get(c.en) } : c
-        );
+        return mergeWithUnits21To24(parsed as WordCard[]);
       }
     }
     // Fallback to safe backup if main key was somehow cleared
     const safeRaw = localStorage.getItem(SAFE_BACKUP_KEY);
     if (safeRaw) {
       const safeParsed = JSON.parse(safeRaw);
-      if (Array.isArray(safeParsed)) return safeParsed as WordCard[];
+      if (Array.isArray(safeParsed)) return mergeWithUnits21To24(safeParsed as WordCard[]);
     }
-    return [];
+    return buildUnits21To24Cards();
   } catch {
-    return [];
+    return buildUnits21To24Cards();
   }
 }
 

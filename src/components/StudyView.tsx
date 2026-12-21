@@ -121,6 +121,7 @@ export function StudyView({
   } | null>(null);
   const questionShownAtRef = useRef<number>(Date.now());
   const requeueCountRef = useRef<Record<string, number>>({});
+  const seenCountRef = useRef<Record<string, number>>({});
 
   const unitGroups = useMemo<UnitGroup[]>(() => {
     const map = new Map<string, WordCard[]>();
@@ -129,10 +130,12 @@ export function StudyView({
       if (list) list.push(c);
       else map.set(c.deck, [c]);
     }
-    return Array.from(map.entries()).map(([unitName, unitWords]) => ({
-      unitName,
-      cards: unitWords,
-    }));
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+      .map(([unitName, unitWords]) => ({
+        unitName,
+        cards: unitWords,
+      }));
   }, [cards]);
 
   const stopAutoPlay = () => {
@@ -205,29 +208,31 @@ export function StudyView({
     if (nextWord) speakEnglish(nextWord.en, nextWord.audioUrl);
   };
 
+  const MIN_APPEARANCES = 3;
+  const MAX_EXTRA_REQUEUES = 5;
+
   const startQuiz = (targetCards: WordCard[], title: string, unitName: string | null = null) => {
     if (targetCards.length === 0) return;
     stopAutoPlay();
 
     const hardPool: WordCard[] = [];
-    const midPool: WordCard[] = [];
-    const easyPool: WordCard[] = [];
+    const restPool: WordCard[] = [];
 
     for (const c of targetCards) {
       const diff = c.difficultyScore ?? 20;
       const isHard = diff >= 35 || c.wrongCount > c.correctCount;
-      const isVeryEasy =
-        diff === 0 && c.correctCount >= 4 && (c.avgResponseMs ?? 0) < 3800;
-      const isEasy =
-        diff <= 10 && c.correctCount >= 2 && (c.avgResponseMs ?? 0) < 4200;
-
       if (isHard) hardPool.push(c);
-      else if (isVeryEasy || isEasy) easyPool.push(c);
-      else midPool.push(c);
+      else restPool.push(c);
     }
 
-    const shuffle = <T,>(arr: T[]) =>
-      [...arr].sort(() => Math.random() - 0.5);
+    const shuffle = <T,>(arr: T[]) => {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    };
 
     const orderedHard = [...hardPool].sort(
       (a, b) =>
@@ -235,38 +240,32 @@ export function StudyView({
         b.wrongCount * 20 -
         ((a.difficultyScore ?? 20) + a.wrongCount * 20)
     );
-    const orderedMid = shuffle(midPool);
 
-    // Easy words gradually fade out: 30% chance if mastered (4+), 55% chance if easy (2+)
-    const keptEasy: WordCard[] = [];
-    const skippedEasy: WordCard[] = [];
-    for (const c of shuffle(easyPool)) {
-      const diff = c.difficultyScore ?? 0;
-      const keepProb = diff === 0 && c.correctCount >= 4 ? 0.3 : 0.55;
-      if (Math.random() < keepProb) keptEasy.push(c);
-      else skippedEasy.push(c);
-    }
+    // Build 3 full spaced passes so EVERY word appears at least 3 times.
+    // Hard words appear earlier in each pass; pass boundaries avoid back-to-back duplicates.
+    const queueList: WordCard[] = [];
+    for (let pass = 0; pass < MIN_APPEARANCES; pass++) {
+      const passCards =
+        pass === 0
+          ? [...orderedHard, ...shuffle(restPool)]
+          : [...shuffle(orderedHard), ...shuffle(restPool)];
 
-    // Build queue: hard words first, then medium, then a 2nd spaced pass of hard words, then light easy review
-    const queueList: WordCard[] = [...orderedHard, ...orderedMid];
-    for (const h of orderedHard) {
-      const midIdx = Math.min(
-        queueList.length,
-        Math.max(2, Math.floor(queueList.length * 0.65))
-      );
-      queueList.splice(midIdx, 0, h);
-    }
-    queueList.push(...keptEasy);
-
-    // Ensure a minimum session length if everything was easy
-    const minNeeded = Math.min(6, targetCards.length);
-    for (const c of skippedEasy) {
-      if (queueList.length >= minNeeded) break;
-      queueList.push(c);
+      if (
+        queueList.length > 0 &&
+        passCards.length > 1 &&
+        queueList[queueList.length - 1].id === passCards[0].id
+      ) {
+        const swapIdx = passCards.findIndex((c) => c.id !== passCards[0].id);
+        if (swapIdx > 0) {
+          [passCards[0], passCards[swapIdx]] = [passCards[swapIdx], passCards[0]];
+        }
+      }
+      queueList.push(...passCards);
     }
 
     const ids = queueList.map((c) => c.id);
     requeueCountRef.current = {};
+    seenCountRef.current = {};
     setQuizSourceCards(targetCards);
     setQuizTitle(title);
     setQuizUnitName(unitName);
@@ -340,7 +339,7 @@ export function StudyView({
     const elapsedMs = Math.max(200, Date.now() - questionShownAtRef.current);
     const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
     const shouldRequeue =
-      usedRequeues < 4 && (!option.isCorrect || elapsedMs >= 5000);
+      usedRequeues < MAX_EXTRA_REQUEUES && (!option.isCorrect || elapsedMs >= 5000);
 
     setSelectedOptionId(option.id);
     setLastAnswerMeta({ ms: elapsedMs, requeued: shouldRequeue });
@@ -365,7 +364,7 @@ export function StudyView({
     const elapsedMs = Math.max(200, Date.now() - questionShownAtRef.current);
     const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
     const shouldRequeue =
-      usedRequeues < 4 && (!isCorrect || elapsedMs >= 5000);
+      usedRequeues < MAX_EXTRA_REQUEUES && (!isCorrect || elapsedMs >= 5000);
 
     setManualResult(isCorrect ? 'correct' : 'wrong');
     setSelectedOptionId(isCorrect ? '__manual_ok__' : '__manual_err__');
@@ -395,21 +394,29 @@ export function StudyView({
     const elapsedMs = lastAnswerMeta?.ms ?? 0;
     const usedRequeues = requeueCountRef.current[currentCard.id] ?? 0;
 
+    seenCountRef.current[currentCard.id] =
+      (seenCountRef.current[currentCard.id] ?? 0) + 1;
+
     const rest = queueIds.slice(1);
-    if (usedRequeues < 4) {
+    if (usedRequeues < MAX_EXTRA_REQUEUES) {
       if (wasWrong) {
         requeueCountRef.current[currentCard.id] = usedRequeues + 1;
+        // Bring back shortly so the user re-memorizes right away
         rest.splice(Math.min(2, rest.length), 0, currentCard.id);
-        // Add a second spaced repeat further down if not already queued later
-        if (!rest.slice(4).includes(currentCard.id)) {
+        // Add a second spaced repeat if not already queued close by
+        if (
+          usedRequeues + 1 < MAX_EXTRA_REQUEUES &&
+          !rest.slice(4, 12).includes(currentCard.id)
+        ) {
+          requeueCountRef.current[currentCard.id] = usedRequeues + 2;
           rest.splice(Math.min(7, rest.length), 0, currentCard.id);
         }
       } else if (elapsedMs >= 8000) {
         requeueCountRef.current[currentCard.id] = usedRequeues + 1;
-        rest.splice(Math.min(3, rest.length), 0, currentCard.id);
+        rest.splice(Math.min(4, rest.length), 0, currentCard.id);
       } else if (elapsedMs >= 5000) {
         requeueCountRef.current[currentCard.id] = usedRequeues + 1;
-        rest.splice(Math.min(5, rest.length), 0, currentCard.id);
+        rest.splice(Math.min(6, rest.length), 0, currentCard.id);
       }
     }
 
@@ -784,6 +791,11 @@ export function StudyView({
       ? t.stageReinforce
       : t.stageYodlash(Math.min(2, completedRounds + 1));
 
+    const wordSeenSoFar = seenCountRef.current[currentCard.id] ?? 0;
+    const wordExtra = requeueCountRef.current[currentCard.id] ?? 0;
+    const wordTarget = MIN_APPEARANCES + wordExtra;
+    const wordStep = Math.min(wordTarget, wordSeenSoFar + 1);
+
     return (
       <section aria-label={t.study}>
         <div className="toolbar-row" style={{ marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
@@ -832,7 +844,16 @@ export function StudyView({
               }}
             >
               <span>{stageLabel}</span>
-              <span className="mono">{stagePct}%</span>
+              <span className="mono" style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                <span
+                  style={{
+                    color: wordExtra > 0 ? 'var(--accent-amber)' : 'var(--text-muted)',
+                  }}
+                >
+                  {wordStep}/{wordTarget}{wordExtra > 0 ? ' ↻' : ''}
+                </span>
+                <span>{stagePct}%</span>
+              </span>
             </div>
             <div
               style={{
