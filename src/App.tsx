@@ -6,7 +6,6 @@ import {
   Zap,
 } from 'lucide-react';
 import type { DailyStats, UiLang, WordCard } from './types';
-import { buildUnits21To24Cards, isUnit21To24Card } from './data/units21to24';
 import { loadUiLang, saveUiLang, UI_TEXT } from './lib/i18n';
 import {
   getEnglishVoices,
@@ -16,8 +15,6 @@ import {
   type VoiceOption,
 } from './lib/dictionary';
 import {
-  clearCloudWipePending,
-  isCloudWipePending,
   loadCards,
   loadStats,
   loadUnitRounds,
@@ -29,9 +26,11 @@ import {
   getActiveFirebaseConfig,
   getSyncId,
   loadDeletedIds,
+  loadResetEpoch,
   mergeCardLists,
   pushToCloud,
   saveDeletedIds,
+  saveResetEpoch,
   subscribeToCloudSync,
 } from './lib/firebase';
 import { StudyView } from './components/StudyView';
