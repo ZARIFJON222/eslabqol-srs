@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import type { DailyStats, UiLang, WordCard } from './types';
 import { loadUiLang, saveUiLang, UI_TEXT } from './lib/i18n';
+import { ESSENTIAL_3_UNIT_1_SAMPLE } from './data/distractorPool';
 import {
   getEnglishVoices,
   getSelectedVoiceUri,
@@ -236,7 +237,22 @@ export function App() {
   };
 
   const handleLoadSample = () => {
-    const sampleCards = buildUnits21To24Cards();
+    const now = Date.now();
+    const sampleCards: WordCard[] = ESSENTIAL_3_UNIT_1_SAMPLE.map((item, idx) => ({
+      id: `sample-${now}-${idx}`,
+      en: item.en,
+      uz: item.uz,
+      pos: item.pos,
+      deck: 'Essential 3 — Unit 1',
+      phonetic: item.phonetic,
+      example: item.example,
+      stage: 0,
+      nextReviewAt: now,
+      createdAt: now + idx,
+      correctCount: 0,
+      wrongCount: 0,
+      recentDistractors: [],
+    }));
     setCards(sampleCards);
   };
 
