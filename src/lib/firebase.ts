@@ -13,6 +13,24 @@ export interface FirebaseConfigData {
 const FB_CONFIG_KEY = 'eslabqol_firebase_config_v1';
 const FB_SYNC_ID_KEY = 'eslabqol_sync_id_v1';
 const DELETED_IDS_KEY = 'eslabqol_deleted_ids_v1';
+const RESET_EPOCH_KEY = 'eslabqol_reset_epoch_v1';
+
+export function loadResetEpoch(): number {
+  try {
+    const raw = localStorage.getItem(RESET_EPOCH_KEY);
+    return raw ? Number(raw) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveResetEpoch(epoch: number): void {
+  try {
+    localStorage.setItem(RESET_EPOCH_KEY, String(epoch));
+  } catch {
+    // ignore
+  }
+}
 
 const DEFAULT_KARTA_FIREBASE_CONFIG: FirebaseConfigData = {
   apiKey: 'AIzaSyCNH5U1C_JNy3oaAVXs71g8IKxeF_koR5k',
@@ -175,6 +193,7 @@ export function mergeCardLists(
 export interface CloudPayload {
   cards?: WordCard[];
   deletedIds?: string[];
+  resetEpoch?: number;
   stats?: DailyStats;
   updatedAt?: number;
 }
@@ -207,6 +226,7 @@ async function fetchFromCloud(
     return {
       cards: Array.isArray(data.cards) ? data.cards : [],
       deletedIds: Array.isArray(data.deletedIds) ? data.deletedIds : [],
+      resetEpoch: typeof data.resetEpoch === 'number' ? data.resetEpoch : 0,
       stats: data.stats,
       updatedAt: data.updatedAt,
     };
@@ -238,6 +258,7 @@ export function subscribeToCloudSync(
   onRemoteData: (
     cards: WordCard[],
     deletedIds: string[],
+    resetEpoch: number,
     stats?: DailyStats
   ) => void,
   onStatusChange: (status: 'off' | 'connecting' | 'connected' | 'error') => void
@@ -261,6 +282,7 @@ export function subscribeToCloudSync(
         onRemoteData(
           Array.isArray(data.cards) ? data.cards : [],
           Array.isArray(data.deletedIds) ? data.deletedIds : [],
+          typeof data.resetEpoch === 'number' ? data.resetEpoch : 0,
           data.stats
         );
       }
@@ -321,6 +343,7 @@ export async function pushToCloud(
   const payloadObj: CloudPayload = {
     cards,
     deletedIds: Array.from(new Set(deletedIds)).slice(-500),
+    resetEpoch: loadResetEpoch(),
     stats,
     updatedAt: now,
   };
