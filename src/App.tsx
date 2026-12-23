@@ -109,7 +109,16 @@ export function App() {
   useEffect(() => {
     const unsub = subscribeToCloudSync(
       syncId,
-      (remoteCards, remoteDeletedIds) => {
+      (remoteCards, remoteDeletedIds, remoteResetEpoch) => {
+        const localEpoch = loadResetEpoch();
+        if (remoteResetEpoch > localEpoch) {
+          saveResetEpoch(remoteResetEpoch);
+          isApplyingRemoteRef.current = true;
+          setDeletedIds(remoteDeletedIds);
+          setCards(remoteCards);
+          return;
+        }
+
         const combinedDeleted = Array.from(
           new Set([...deletedIdsRef.current, ...remoteDeletedIds])
         );
@@ -128,34 +137,11 @@ export function App() {
           return;
         }
 
-        if (isCloudWipePending()) {
-          const oldRemoteIds = remoteCards
-            .filter((c) => !isUnit21To24Card(c))
-            .map((c) => c.id);
-          const wipeDeleted = Array.from(
-            new Set([...combinedDeleted, ...oldRemoteIds])
-          );
-          const validRemote = remoteCards.filter((c) => isUnit21To24Card(c));
-          const mergedClean = mergeCardLists(
-            cardsRef.current.length > 0
-              ? cardsRef.current
-              : buildUnits21To24Cards(),
-            validRemote,
-            wipeDeleted
-          ).filter((c) => isUnit21To24Card(c));
-          clearCloudWipePending();
-          isApplyingRemoteRef.current = true;
-          setDeletedIds(wipeDeleted);
-          setCards(mergedClean);
-          void pushToCloud(syncId, mergedClean, statsRef.current, wipeDeleted);
-          return;
-        }
-
         const merged = mergeCardLists(
           cardsRef.current,
-          remoteCards.filter((c) => isUnit21To24Card(c)),
+          remoteCards,
           combinedDeleted
-        ).filter((c) => isUnit21To24Card(c));
+        );
 
         const cardsChanged =
           JSON.stringify(merged) !== JSON.stringify(cardsRef.current);
